@@ -2,6 +2,12 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
+## Unreleased
+
+- Install the public Telegram assistant on Windows 11 x64 through Ubuntu 24.04
+  on WSL 2. The PowerShell installer supports setup before a bot token is
+  available, startup at user sign-in and removal with instance data preserved.
+
 ## 2.6.0
 
 - Build every public release from the same source tree as the maintained

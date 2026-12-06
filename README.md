@@ -1,7 +1,7 @@
 # Skoobi Agent
 
-Skoobi Agent is a self-hosted, Telegram-first personal assistant for macOS and
-Linux. It keeps conversations and runtime state on your computer, uses an
+Skoobi Agent is a self-hosted, Telegram-first personal assistant for macOS,
+Linux and Windows 11 x64 (Ubuntu on WSL 2). It keeps conversations and runtime state on your computer, uses an
 authenticated local Codex CLI by default, and runs owner tools inside an
 isolated sandbox.
 
@@ -10,6 +10,11 @@ recalled decisions and handles edits to private Telegram messages. Review the
 [changelog](CHANGELOG.md) before upgrading.
 
 ## Quick start
+
+**Windows 11 x64** — follow the [Windows setup guide / Установка на Windows](docs/WINDOWS.md).
+The PowerShell installer prepares Ubuntu 24.04, connects your Telegram bot
+and sets up startup at Windows sign-in. You can also prepare Skoobi before
+you have a bot token.
 
 The interactive setup takes about five minutes. The first dependency install
 and source build can take longer.
