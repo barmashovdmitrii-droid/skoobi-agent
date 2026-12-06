@@ -34,6 +34,10 @@ wsl.exe -d $distro -u root --cd $fixture --exec /bin/bash ./windows-install-fixt
 Assert-Native 'Prepared release'
 wsl.exe -d $distro -u $user --exec systemctl --user is-active --quiet skoobi-default.service
 if ($LASTEXITCODE -eq 0) { throw 'Preparation started the bot.' }
+$report = wsl.exe -d $distro -u $user --cd $package --exec /bin/bash ./setup-wsl.sh Status
+if ($LASTEXITCODE -eq 0 -or ($report -join "`n") -notmatch 'overall: needs attention') {
+    throw 'Expected the stopped, unconfigured instance to print the doctor report and fail its readiness check.'
+}
 
 . $setup
 $id = [Security.Principal.WindowsIdentity]::GetCurrent()

@@ -14,16 +14,21 @@ case "$mode" in Install|Activate|Prepare|Status|Uninstall) ;; *) die 'Unknown se
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 cli="$HOME/.local/bin/skoobi"
+app="$HOME/.skoobi/app/skoobi-agent"
 unit=skoobi-default.service
+if [[ "$mode" == Status || "$mode" == Uninstall ]] && [[ -x "$cli" && ! "$cli" -ef "$app/bin/skoobi.js" ]]; then
+  die 'The CLI does not point to this managed application. Review the path before continuing.'
+fi
 if [[ "$mode" == Status ]]; then
-  systemctl --user is-active "$unit" || true
   [[ -x "$cli" ]] || die 'Application is not installed for this user.'
-  "$cli" status
-  exec "$cli" doctor
+  status=0
+  "$cli" status || status=1
+  "$cli" doctor || status=1
+  exit "$status"
 fi
 if [[ "$mode" == Uninstall ]]; then
   if [[ -x "$cli" ]]; then "$cli" uninstall
-  elif [[ -e "$HOME/.skoobi/app/skoobi-agent" || -e "$HOME/.config/systemd/user/$unit" ]]; then
+  elif [[ -e "$app" || -e "$HOME/.config/systemd/user/$unit" ]]; then
     die 'CLI is missing from an incomplete installation. Review the installation before removing its logon task.'
   fi
   exit 0
@@ -34,11 +39,12 @@ read -r tag digest extra < "$script_dir/release.txt"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ && "$digest" =~ ^[a-f0-9]{64}$ && -z "$extra" ]] ||
   die 'Invalid Windows package release pin.'
 instance="$HOME/.skoobi/instances/default"
-app="$HOME/.skoobi/app/skoobi-agent"
 if [[ "$mode" == Activate && ! -f "$instance/.env" ]]; then die 'Prepare or install the instance first.'; fi
 if [[ -f "$app/package.json" ]]; then
   installed="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$app/package.json")"
-  if dpkg --compare-versions "$installed" gt "${tag#v}"; then
+  release_version="${tag#v}"
+  # In Debian ordering a prerelease sorts before its final version with '~'.
+  if dpkg --compare-versions "${installed/-/~}" gt "${release_version/-/~}"; then
     die "The installed version $installed is newer than $tag. Use its matching installer."
   fi
 fi
