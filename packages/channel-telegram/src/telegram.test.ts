@@ -5307,6 +5307,17 @@ describe('TelegramChannel', () => {
       expect(reply).toContain('│   статус Codex: включена (0.166.0)');
     });
 
+    it('reports the public model and effort for a Codex chat with no explicit overrides', () => {
+      process.env.SKOOBI_MODEL_GATEWAY_TYPE = 'codex_subscription_cli';
+      process.env.SKOOBI_CODEX_SUBSCRIPTION_ENABLED = 'true';
+      process.env.SKOOBI_TELEGRAM_OWNER_LIVE_ENABLED = 'true';
+      expect(readSkoobiEngineRuntimeStatus()).toMatchObject({
+        codexActive: true,
+        model: 'gpt-6.2-sol',
+        reasoningEffort: 'xhigh',
+      });
+    });
+
     it('reports a per-group full-agent route only while the global kill switch is enabled', () => {
       process.env.SKOOBI_MODEL_GATEWAY_TYPE = 'codex_subscription_cli';
       process.env.SKOOBI_CODEX_SUBSCRIPTION_ENABLED = 'true';

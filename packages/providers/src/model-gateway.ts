@@ -5,6 +5,8 @@ import YAML from 'yaml';
 
 import {
   createCodexSubscriptionModelGateway,
+  DEFAULT_CODEX_MODEL,
+  DEFAULT_CODEX_REASONING_EFFORT,
   type CodexReasoningEffort,
 } from './codex-subscription-gateway.js';
 // STATE_ROOT here has always been the service working directory (the
@@ -192,7 +194,7 @@ function boolFrom(value: unknown, fallback: boolean): boolean {
 }
 
 function reasoningEffortFrom(value: unknown): CodexReasoningEffort | '' {
-  const normalized = stringFrom(value).toLowerCase();
+  const normalized = stringFrom(value, DEFAULT_CODEX_REASONING_EFFORT).toLowerCase();
   if (
     normalized === 'none' ||
     normalized === 'minimal' ||
@@ -341,7 +343,7 @@ export function loadModelGatewayConfig(
       ),
       model: stringFrom(
         env.SKOOBI_CODEX_MODEL,
-        stringFrom(codex.model, 'gpt-5.6-sol'),
+        stringFrom(codex.model, DEFAULT_CODEX_MODEL),
       ),
       fallbackModel: stringFrom(
         env.SKOOBI_CODEX_FALLBACK_MODEL,

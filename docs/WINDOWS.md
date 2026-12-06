@@ -16,31 +16,29 @@ wsl --install --no-distribution
 
 ## 2. Скачайте и запустите установщик
 
-Этот блок загружает три небольших файла из закреплённой версии публичного репозитория, проверяет их SHA-256 и запускает установку Skoobi v2.6.0. Git для Windows не требуется.
+PowerShell скачает установщик из релиза v2.6.1, проверит SHA-256 архива и запустит установку. Новый Скуби использует модель `gpt-6.2-sol` с уровнем рассуждения `xhigh`.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
+$release = 'https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.6.1'
 $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$source = 'https://raw.githubusercontent.com/barmashovdmitrii-droid/skoobi-agent/ba58b5722d9d53cb64c334bed39ff6bea5d8c2ad/scripts/windows'
-$files = @{
-    'install.ps1'   = '9c1bacaf4906cfb441b74294a0750a105560e22a3ae3a5ee7b06c43c4e65eec2'
-    'setup-wsl.sh'  = 'b0f5493ac5c16fbea27944c4163c66f347f9b2370ba0b036c45036ad4e19b8fd'
-    'release.txt'   = '1ea345bcac4de34f588b6115dcb7d89697063cb57afffd27ed3149fd99eebf33'
+$archive = 'skoobi-windows-x64.zip'
+$zip = Join-Path $dir $archive
+$checksum = "$zip.sha256"
+Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive" -OutFile $zip
+Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive.sha256" -OutFile $checksum
+$expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
+    throw 'Windows installer SHA-256 mismatch'
 }
-foreach ($file in $files.Keys) {
-    $path = Join-Path $dir $file
-    Invoke-WebRequest -UseBasicParsing -Uri "$source/$file" -OutFile $path
-    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $files[$file]) {
-        throw "SHA-256 mismatch: $file"
-    }
-}
+Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
 Set-Location -LiteralPath $dir
 Unblock-File -LiteralPath .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
 
-Те же файлы можно [скачать в ZIP с исходниками](https://github.com/barmashovdmitrii-droid/skoobi-agent/archive/ba58b5722d9d53cb64c334bed39ff6bea5d8c2ad.zip). Установщик находится в папке `scripts/windows`. В релизах, где приложен отдельный `skoobi-windows-x64.zip`, проверьте SHA-256 архива по соседнему файлу `.sha256`, распакуйте его и выполните две последние команды из блока в каталоге с `install.ps1`.
+При ручной загрузке выберите `skoobi-windows-x64.zip` и соседний файл `.sha256`. После проверки архива распакуйте его, откройте PowerShell в папке с `install.ps1` и выполните две последние команды из блока. [Релиз v2.6.1](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/tag/v2.6.1)
 
 При первом запуске создаётся отдельная Ubuntu с именем `Skoobi`. Выберите обычное имя пользователя Linux и пароль. Когда увидите приглашение Ubuntu, введите `exit`, чтобы установщик продолжил. Пароль Linux понадобится для установки пакетов через `sudo`. Скуби и задача входа работают с обычными правами.
 
@@ -73,7 +71,7 @@ skoobi restart
 skoobi doctor
 ```
 
-Ожидаемый результат — `overall: ready`. Отправьте `/ping`, затем обычный вопрос. Первый ответ проверяет связь с Telegram, второй — также вход в Codex. Перезагрузите Windows, войдите под той же учётной записью и повторите обе проверки без открытого окна Ubuntu. Пока ноутбук спит, бот не отвечает.
+Ожидаемый результат — `overall: ready`. В привязанном чате команда `/engine` показывает модель и уровень рассуждения. Отправьте `/ping`, затем обычный вопрос. Первый ответ проверяет связь с Telegram, второй — также вход в Codex. Перезагрузите Windows, войдите под той же учётной записью и повторите обе проверки без открытого окна Ubuntu. Пока ноутбук спит, бот не отвечает.
 
 ## Состояние, обновление и удаление
 

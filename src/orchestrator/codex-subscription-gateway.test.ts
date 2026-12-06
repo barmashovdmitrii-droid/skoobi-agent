@@ -220,7 +220,7 @@ describe('Codex subscription gateway', () => {
     expect(runner.runCalls[0].args).toContain(runner.runCalls[0].cwd);
   });
 
-  it('passes gpt-5.6-sol explicitly to codex exec by default', async () => {
+  it('passes the public model and reasoning effort to codex exec by default', async () => {
     const runner = fakeRunner({ finalText: 'ok' });
     const gateway = new CodexSubscriptionModelGateway(
       { enabled: true, scratchRoot: scratchRoot() },
@@ -229,7 +229,9 @@ describe('Codex subscription gateway', () => {
 
     await gateway.complete(request());
 
-    expect(modelFromArgs(runner.runCalls[0])).toBe('gpt-5.6-sol');
+    const [run] = runner.runCalls;
+    expect(modelFromArgs(run)).toBe('gpt-6.2-sol');
+    expect(run.args).toContain('model_reasoning_effort="xhigh"');
   });
 
   it('CLI flag model overrides local Codex config default', async () => {
@@ -631,8 +633,9 @@ describe('Codex subscription gateway', () => {
         provider_model: 'codex-subscription',
         provider: 'codex_cli',
         usage_source: 'unavailable_or_estimated',
-        requested_model: 'gpt-5.6-sol',
-        effective_model: 'gpt-5.6-sol',
+        requested_model: 'gpt-6.2-sol',
+        effective_model: 'gpt-6.2-sol',
+        reasoning_effort: 'xhigh',
         model_downgrade_used: false,
       },
     });

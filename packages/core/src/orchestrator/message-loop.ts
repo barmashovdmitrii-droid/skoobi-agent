@@ -348,6 +348,10 @@ import {
   shouldStartLiveMode,
   type LiveModelRunResult,
 } from './live-mode.js';
+import {
+  DEFAULT_CODEX_MODEL,
+  DEFAULT_CODEX_REASONING_EFFORT,
+} from '@skoobi/providers/codex-subscription-gateway';
 import { loadModelGatewayConfig } from './model-gateway.js';
 import { resolveCodexEffortPolicy, type CodexEffortDecision } from './codex-effort-policy.js';
 import {
@@ -14001,9 +14005,12 @@ export function buildCodexReserveInputConfig(
   > = loadModelGatewayConfig().codex ?? {};
   return {
     command: resolveCodexCommandPath(codex.command || 'codex'),
-    model: codex.model || 'gpt-5.6-sol',
+    model: codex.model || DEFAULT_CODEX_MODEL,
     fallbackModel: codex.allowModelDowngrade ? codex.fallbackModel : undefined,
-    reasoningEffort: reasoningDecision?.effort || codex.reasoningEffort || undefined,
+    reasoningEffort:
+      (reasoningDecision?.effort ??
+        codex.reasoningEffort ??
+        DEFAULT_CODEX_REASONING_EFFORT) || undefined,
     // A read-only turn carries foreign text; native browsing would give an
     // instruction hidden in it a way out (a URL with data in it). Same rule as
     // the WhatsApp observer turn in sandbox-runner.

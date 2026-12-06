@@ -18,33 +18,31 @@ If you already use WSL, run `wsl --version` and `wsl --list --verbose`. The inst
 
 ## 2. Download and run the installer
 
-The PowerShell block below downloads three files from a pinned commit in the public repository, verifies their SHA-256 hashes and installs Skoobi v2.6.0. PowerShell handles the downloads directly.
+PowerShell downloads the Windows installer from release v2.6.1, verifies its SHA-256 checksum and starts setup. New installations use `gpt-6.2-sol` with `xhigh` reasoning.
 
 **If you don’t have a Telegram bot token yet**, run the block only through `Unblock-File`. Then use the `Prepare` command below in place of the final line.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
+$release = 'https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.6.1'
 $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$source = 'https://raw.githubusercontent.com/barmashovdmitrii-droid/skoobi-agent/ba58b5722d9d53cb64c334bed39ff6bea5d8c2ad/scripts/windows'
-$files = @{
-    'install.ps1'   = '9c1bacaf4906cfb441b74294a0750a105560e22a3ae3a5ee7b06c43c4e65eec2'
-    'setup-wsl.sh'  = 'b0f5493ac5c16fbea27944c4163c66f347f9b2370ba0b036c45036ad4e19b8fd'
-    'release.txt'   = '1ea345bcac4de34f588b6115dcb7d89697063cb57afffd27ed3149fd99eebf33'
+$archive = 'skoobi-windows-x64.zip'
+$zip = Join-Path $dir $archive
+$checksum = "$zip.sha256"
+Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive" -OutFile $zip
+Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive.sha256" -OutFile $checksum
+$expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
+    throw 'Windows installer SHA-256 mismatch'
 }
-foreach ($file in $files.Keys) {
-    $path = Join-Path $dir $file
-    Invoke-WebRequest -UseBasicParsing -Uri "$source/$file" -OutFile $path
-    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $files[$file]) {
-        throw "SHA-256 mismatch: $file"
-    }
-}
+Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
 Set-Location -LiteralPath $dir
 Unblock-File -LiteralPath .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
 
-You can also download the source ZIP and find the same three files under `scripts/windows`. If your chosen release includes a separate `skoobi-windows-x64.zip`, compare the archive’s SHA-256 with its accompanying `.sha256` file. After a match, extract it, open PowerShell in the directory containing `install.ps1` and run the final two lines of the block. [Source ZIP at the pinned commit](https://github.com/barmashovdmitrii-droid/skoobi-agent/archive/ba58b5722d9d53cb64c334bed39ff6bea5d8c2ad.zip)
+For a manual download, choose `skoobi-windows-x64.zip` and the accompanying `.sha256` file. After verifying the archive, extract it, open PowerShell in the directory containing `install.ps1` and run the final two lines of the block. [Release v2.6.1](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/tag/v2.6.1)
 
 **Using an existing Ubuntu installation.** To reuse an Ubuntu 24.04 distribution running under WSL 2, append `-Distribution Ubuntu-24.04` to the installer command. To select a specific Linux account, also pass `-LinuxUser yourname`. Use the registered distribution name and a regular Linux user. Pass the same options on later runs so the installer finds that instance again.
 
@@ -77,7 +75,7 @@ skoobi restart
 skoobi doctor
 ```
 
-Look for `overall: ready`. Send `/ping` to check Telegram connectivity, then ask an ordinary question to test a Codex-backed reply. To check automatic startup, restart Windows, sign in to the same account and send both messages again with the Ubuntu terminal closed. The PC must be awake to reply.
+Look for `overall: ready`. In your linked owner chat, `/engine` shows the configured model and reasoning effort. Send `/ping` to check Telegram connectivity, then ask an ordinary question to test a Codex-backed reply. To check automatic startup, restart Windows, sign in to the same account and send both messages again with the Ubuntu terminal closed. The PC must be awake to reply.
 
 ## Check status, update or uninstall
 

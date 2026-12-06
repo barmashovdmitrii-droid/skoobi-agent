@@ -2,8 +2,9 @@
 
 Skoobi Agent is a self-hosted, Telegram-first personal assistant for macOS,
 Linux and Windows 11 x64 (Ubuntu on WSL 2). It keeps conversations and runtime
-state on your computer, uses an authenticated local Codex CLI by default, and
-runs owner tools inside an isolated sandbox.
+state on your computer, runs owner tools inside an isolated sandbox, and uses an
+authenticated Codex CLI. New installations use GPT-6.2 Sol (`gpt-6.2-sol`)
+with `xhigh` reasoning by default.
 
 Version 2.5 recognizes confirmed short project names, shows the evidence for
 recalled decisions and handles edits to private Telegram messages. Review the
@@ -93,7 +94,7 @@ uses the absolute Codex path found during installation.
 ### 4. Download and verify the release installer
 
 ```bash
-VERSION=v2.6.0
+VERSION=v2.6.1
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh"
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh.sha256"
 ```

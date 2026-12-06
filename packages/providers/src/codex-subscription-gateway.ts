@@ -118,13 +118,16 @@ export class CodexSubscriptionRuntimeError extends Error {
   }
 }
 
+export const DEFAULT_CODEX_MODEL = 'gpt-6.2-sol';
+export const DEFAULT_CODEX_REASONING_EFFORT = 'xhigh';
+
 const DEFAULT_CONFIG: CodexSubscriptionConfig = {
   enabled: false,
   command: 'codex',
-  model: 'gpt-5.6-sol',
+  model: DEFAULT_CODEX_MODEL,
   fallbackModel: 'gpt-5.6-terra',
   allowModelDowngrade: false,
-  reasoningEffort: '',
+  reasoningEffort: DEFAULT_CODEX_REASONING_EFFORT,
   webSearchEnabled: false,
   timeoutMs: 90_000,
   maxStdoutBytes: 262_144,
