@@ -1,0 +1,114 @@
+# Установка Скуби на Windows 11 x64
+
+Скуби работает в Ubuntu 24.04 под WSL 2. Вы общаетесь с ним в Telegram. После входа в Windows Планировщик запускает Ubuntu, а пользовательская служба systemd поднимает бота. Ноутбуку нужны интернет и включённая виртуализация.
+
+## 1. Подготовьте Windows
+
+Если WSL ещё нет, откройте **PowerShell от имени администратора** и выполните:
+
+```powershell
+wsl --install --no-distribution
+```
+
+Перезагрузите Windows с применением ожидающих обновлений. Все следующие шаги выполняйте в обычном **64-разрядном PowerShell** под своей учётной записью. Если WSL уже используется, проверьте `wsl --version` и `wsl --list --verbose`. Для отдельного дистрибутива с именем `Skoobi` нужен современный WSL с поддержкой `--name`. Обновить WSL можно командой `wsl --update`. [Инструкция Microsoft](https://learn.microsoft.com/windows/wsl/install)
+
+## 2. Скачайте и запустите установщик
+
+Этот блок загружает три небольших файла из закреплённой версии публичного репозитория, проверяет их SHA-256 и запускает установку Skoobi v2.6.0. Git для Windows не требуется.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$source = 'https://raw.githubusercontent.com/barmashovdmitrii-droid/skoobi-agent/34e0f65401458014be8a2fd18687c1a395d0ba63/scripts/windows'
+$files = @{
+    'install.ps1'   = '9c1bacaf4906cfb441b74294a0750a105560e22a3ae3a5ee7b06c43c4e65eec2'
+    'setup-wsl.sh'  = 'fc6893c8bd1d996263f494124a0219bf40258463c9b5d1813305998b2edf17c7'
+    'release.txt'   = '1ea345bcac4de34f588b6115dcb7d89697063cb57afffd27ed3149fd99eebf33'
+}
+foreach ($file in $files.Keys) {
+    $path = Join-Path $dir $file
+    Invoke-WebRequest -UseBasicParsing -Uri "$source/$file" -OutFile $path
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $files[$file]) {
+        throw "SHA-256 mismatch: $file"
+    }
+}
+Set-Location -LiteralPath $dir
+Unblock-File -LiteralPath .\install.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
+```
+
+При первом запуске создаётся отдельная Ubuntu с именем `Skoobi`. Выберите обычное имя пользователя Linux и пароль. Когда увидите приглашение Ubuntu, введите `exit`, чтобы установщик продолжил. Пароль Linux понадобится для установки пакетов через `sudo`. Скуби и задача входа работают с обычными правами.
+
+Установщик проверяет Bubblewrap и systemd, устанавливает недостающие зависимости и предлагает войти в Codex **внутри Ubuntu**. Откройте показанную ссылку в браузере Windows. Создайте бота через `/newbot` в [BotFather](https://t.me/BotFather). Введите токен в скрытое поле установщика. Перед запуском Скуби проверит токен через Telegram.
+
+Если хотите использовать уже подготовленную Ubuntu 24.04 под WSL 2, добавьте к команде запуска `-Distribution Ubuntu-24.04`; для выбора существующей обычной учётной записи добавьте `-LinuxUser имя`. Используйте эти же параметры при дальнейших запусках. Повторный запуск обнаруживает зарегистрированный дистрибутив.
+
+**Если токена пока нет**, вместо последней команды в блоке выше выполните первую команду ниже. Она соберёт приложение после входа в Codex и оставит бота остановленным. Вторую команду выполните, когда появится токен:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mode Prepare
+# Позже, из того же каталога
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mode Activate
+```
+
+## 3. Привяжите личный чат и проверьте ответ
+
+Отправьте боту `/chatid` **в личном чате**. Откройте Ubuntu из PowerShell:
+
+```powershell
+wsl -d Skoobi --cd '~'
+```
+
+В Ubuntu выполните команды ниже. Замените пример на полный идентификатор из ответа бота. При конфликте с уже привязанным владельцем команда остановится.
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+skoobi owner init tg:123456789
+skoobi restart
+skoobi doctor
+```
+
+Ожидаемый результат — `overall: ready`. Отправьте `/ping`, затем обычный вопрос. Первый ответ проверяет связь с Telegram, второй — также вход в Codex. Перезагрузите Windows, войдите под той же учётной записью и повторите обе проверки без открытого окна Ubuntu. Пока ноутбук спит, бот не отвечает.
+
+## Состояние, обновление и удаление
+
+Из PowerShell:
+
+```powershell
+Set-Location (Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup')
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mode Status
+```
+
+Вы увидите состояние задачи Планировщика, дистрибутив и пользователя WSL, состояние `skoobi-default.service` и результат `skoobi doctor`. В Ubuntu команда `skoobi logs` показывает журнал службы. Задача входа удерживает WSL открытым после закрытия терминала и действует также при питании от батареи. Установка включает `loginctl enable-linger` только для выбранного Linux-пользователя. [systemd в WSL](https://learn.microsoft.com/windows/wsl/systemd)
+
+Код находится в `~/.skoobi/app/skoobi-agent`, настройки, привязка владельца и история — в `~/.skoobi/instances/default`. Перед обновлением остановите службу командой `systemctl --user stop skoobi-default` и сохраните приватную копию каталога экземпляра. Для обновления используйте проверенный установщик нужного релиза по [инструкции для Ubuntu](INSTALL.md#common-operations). Он сначала собирает версию отдельно. При обычном обновлении сохраняются настройки и задача входа в Windows.
+
+Для удаления приложения, службы и задачи входа с сохранением Ubuntu и данных экземпляра:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mode Uninstall
+```
+
+## Если установка остановилась
+
+- **`HCS_E_SERVICE_NOT_AVAILABLE` или отсутствует `vmcompute`.** Примените ожидающие обновления Windows и перезагрузитесь. Проверьте `Get-Service vmcompute`, виртуализацию и реальный запуск `wsl -d Skoobi --exec /bin/true`. Затем повторите установку. [Диагностика WSL](https://learn.microsoft.com/windows/wsl/troubleshooting)
+- **Ubuntu не скачивается через WSL.** Возьмите образ Ubuntu 24.04 amd64 `.wsl` и его `SHA256SUMS` из одного официального выпуска Ubuntu. Сравните `Get-FileHash -Algorithm SHA256` с записью для точного имени файла. После совпадения выполните `wsl --install --from-file "C:\path\ubuntu.wsl" --name Skoobi --version 2 --no-launch`, откройте `wsl -d Skoobi`, создайте пользователя и введите `exit`. Установщик переиспользует этот дистрибутив. [Образы и установка Ubuntu для WSL](https://ubuntu.com/wsl/docs/latest/howto/install-ubuntu-wsl2/)
+- **Ошибка systemd.** В выбранной Ubuntu проверьте `cat /proc/1/comm`. Если вывод отличается от `systemd`, сохраните существующие параметры `/etc/wsl.conf` и задайте `systemd=true` в секции `[boot]`. Закройте работу в этой Ubuntu и выполните из PowerShell `wsl --terminate Skoobi`. Повторите установку. [Настройка systemd](https://learn.microsoft.com/windows/wsl/systemd)
+- **Codex или Telegram не готовы.** Проверьте `codex login status` в Ubuntu под пользователем службы. Для экземпляра, подготовленного без токена, используйте `-Mode Activate`. После привязки владельца проверьте `skoobi doctor` и ответ на обычный вопрос.
+- **Проверка Bubblewrap завершилась ошибкой.** Проверьте установку пакета `bubblewrap` и политику пространств имён пользователя в Ubuntu. До успешной проверки установка останавливается.
+
+## Голос и рабочий стол
+
+Для голосовых установите в Ubuntu `ffmpeg` и `python3-venv`. Для локального распознавания нужны Linux-версия `whisper-cli` и многоязычная модель. Укажите их абсолютные Linux-пути в `WHISPER_BIN` и `WHISPER_MODEL` в файле `.env` экземпляра. Для CPU установите `WHISPER_NO_GPU=true`.
+
+Для озвучивания через Edge выполните в Ubuntu:
+
+```bash
+bash "$HOME/.skoobi/app/skoobi-agent/scripts/setup-edge-tts.sh" \
+  --venv "$HOME/.local/share/skoobi-windows/edge-tts"
+```
+
+В `.env` экземпляра установите `TTS_PROVIDER=edge` и пропишите напечатанные скриптом `EDGE_TTS_BIN` и `EDGE_TTS_SCRIPT`. Для выбора голоса задайте `voice.edgeVoice` в `config/instance.json` экземпляра, сохранив остальные ключи. Например, `ru-RU-DmitryNeural`. Текст для синтеза передаётся службе Microsoft. После `skoobi restart` отправьте короткое голосовое и отдельно попросите голосовой ответ.
+
+В публичном пакете Windows-компаньон для снимков экрана, кликов и ввода с клавиатуры пока недоступен. Для установки бота расширенный доступ к рабочему столу не требуется.
