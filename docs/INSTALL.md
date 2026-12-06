@@ -4,9 +4,9 @@ The managed installation is the recommended path for a persistent personal
 instance. It keeps application code and private runtime state in separate
 directories and installs a user service.
 
-On **Windows 11 x64**, start in PowerShell with the
-[Windows setup guide / Установка на Windows](WINDOWS.md). It covers WSL 2,
-Ubuntu 24.04, Windows logon startup, diagnostics and removal.
+On **Windows 11 x64**, start with the PowerShell guide. It covers WSL 2,
+Ubuntu 24.04, startup at Windows sign-in, diagnostics and removal.
+[Windows setup in English](WINDOWS.en.md) · [Установка на русском](WINDOWS.md)
 
 ## Requirements
 
