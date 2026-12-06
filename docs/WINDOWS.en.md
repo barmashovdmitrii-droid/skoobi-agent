@@ -29,10 +29,7 @@ $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $archive = 'skoobi-windows-x64.zip'
 $zip = Join-Path $dir $archive
-$metadata = Invoke-RestMethod 'https://api.github.com/repos/barmashovdmitrii-droid/skoobi-agent/releases/tags/v2.7.0'
-$asset = @($metadata.assets | Where-Object { $_.name -ceq $archive })
-if ($asset.Count -ne 1 -or $asset[0].digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Missing ZIP digest in the GitHub release.' }
-$expected = $asset[0].digest.Substring(7)
+$expected = '2b1a81e08abe8314f214e5221ed2e4ad644df67298f06deec6eaa54ffefc8c43'
 Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive" -OutFile $zip
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
     throw 'Windows installer SHA-256 mismatch'
