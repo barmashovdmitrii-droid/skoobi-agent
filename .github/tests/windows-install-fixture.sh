@@ -21,7 +21,8 @@ STUB
   prepared)
     test -f "$home_dir/.skoobi/app/skoobi-agent/dist/service.js"
     test -x "$home_dir/.local/bin/skoobi"
-    test -f "$instance/.env"
+    grep -Fxq 'SKOOBI_CODEX_MODEL=gpt-6.2-sol' "$instance/.env"
+    grep -Fxq 'SKOOBI_CODEX_REASONING_EFFORT=xhigh' "$instance/.env"
     test -f "$home_dir/.config/systemd/user/skoobi-default.service"
     touch "$instance/windows-install-test"
     ;;
