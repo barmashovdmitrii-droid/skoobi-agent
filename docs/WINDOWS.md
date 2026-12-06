@@ -20,10 +20,10 @@ wsl --install --no-distribution
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$source = 'https://raw.githubusercontent.com/barmashovdmitrii-droid/skoobi-agent/34e0f65401458014be8a2fd18687c1a395d0ba63/scripts/windows'
+$source = 'https://raw.githubusercontent.com/barmashovdmitrii-droid/skoobi-agent/493f354b01d8552fe7fe0b5b01bc87f881dbe8e8/scripts/windows'
 $files = @{
     'install.ps1'   = '9c1bacaf4906cfb441b74294a0750a105560e22a3ae3a5ee7b06c43c4e65eec2'
-    'setup-wsl.sh'  = 'fc6893c8bd1d996263f494124a0219bf40258463c9b5d1813305998b2edf17c7'
+    'setup-wsl.sh'  = '9f9d8793c9d0a4418a5aefb7d3db85f9cb399f8df55b70f736f17104d16b3312'
     'release.txt'   = '1ea345bcac4de34f588b6115dcb7d89697063cb57afffd27ed3149fd99eebf33'
 }
 foreach ($file in $files.Keys) {
@@ -37,6 +37,8 @@ Set-Location -LiteralPath $dir
 Unblock-File -LiteralPath .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
+
+Те же файлы можно [скачать в ZIP с исходниками](https://github.com/barmashovdmitrii-droid/skoobi-agent/archive/493f354b01d8552fe7fe0b5b01bc87f881dbe8e8.zip). Установщик находится в папке `scripts/windows`. В релизах, где приложен отдельный `skoobi-windows-x64.zip`, проверьте SHA-256 архива по соседнему файлу `.sha256`, распакуйте его и выполните последнюю команду из блока в каталоге с `install.ps1`.
 
 При первом запуске создаётся отдельная Ubuntu с именем `Skoobi`. Выберите обычное имя пользователя Linux и пароль. Когда увидите приглашение Ubuntu, введите `exit`, чтобы установщик продолжил. Пароль Linux понадобится для установки пакетов через `sudo`. Скуби и задача входа работают с обычными правами.
 
