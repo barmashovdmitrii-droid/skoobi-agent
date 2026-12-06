@@ -6,7 +6,7 @@ CANONICAL_REPO="https://github.com/barmashovdmitrii-droid/skoobi-agent.git"
 REF_DEFAULT="main"
 EXPECTED_COMMIT_DEFAULT=""
 APP_NAME="skoobi-agent"
-VERSION="2.6.1"
+VERSION="2.7.0"
 
 PREFIX="${SKOOBI_PREFIX:-$HOME/.skoobi}"
 INSTANCE="default"
@@ -56,9 +56,12 @@ ENV_BACKUP_PENDING=""
 ENV_CREATED_BY_INSTALL=0
 TELEGRAM_PREFLIGHT_VERIFIED=""
 
-prefer_node22_path() {
+prefer_node_lts_path() {
   local candidate
-  for candidate in /opt/homebrew/opt/node@22/bin /usr/local/opt/node@22/bin; do
+  case "$(node --version 2>/dev/null)" in
+    v22.*|v26.*) if command -v npm >/dev/null 2>&1; then return 0; fi ;;
+  esac
+  for candidate in /opt/homebrew/opt/node@26/bin /usr/local/opt/node@26/bin /opt/homebrew/opt/node@22/bin /usr/local/opt/node@22/bin; do
     if [[ -x "$candidate/node" && -x "$candidate/npm" ]]; then
       PATH="$candidate:$PATH"
       export PATH
@@ -67,7 +70,7 @@ prefer_node22_path() {
   done
 }
 
-prefer_node22_path
+prefer_node_lts_path
 
 log() { printf '%s\n' "$*"; }
 err() { printf 'ERROR: %s\n' "$*" >&2; }
@@ -1569,17 +1572,20 @@ build_staged_release() {
   STAGE_DIR="$(mktemp -d "$APP_BASE/.skoobi-agent.stage.XXXXXXXX")"
   chmod 700 "$STAGE_DIR"
   resolve_and_fetch_ref "$STAGE_DIR"
-  safe_npm --prefix "$STAGE_DIR" ci
+  # npm 11 treats a symlinked --prefix as a workspace link during npm ci.
+  local npm_prefix
+  npm_prefix="$(cd -P "$STAGE_DIR" && pwd -P)"
+  safe_npm --prefix "$npm_prefix" ci
   [[ ! -e "$STAGE_DIR/.husky/_" && ! -L "$STAGE_DIR/.husky/_" ]] ||
     die "Managed production build unexpectedly created Husky runtime hooks"
   if [[ -f "$STAGE_DIR/agent/runner/package.json" ]]; then
-    safe_npm --prefix "$STAGE_DIR/agent/runner" ci
+    safe_npm --prefix "$npm_prefix/agent/runner" ci
   fi
-  safe_npm --prefix "$STAGE_DIR" run build
+  safe_npm --prefix "$npm_prefix" run build
   # `npm ci` стирает node_modules вместе с закреплённым Codex — ставим заново
   # (скачивает только закреплённые пакеты и сверяет их контрольные суммы).
   if pinned_codex_available "$STAGE_DIR"; then
-    safe_npm --prefix "$STAGE_DIR" run runtime:bootstrap
+    safe_npm --prefix "$npm_prefix" run runtime:bootstrap
   elif pinned_codex_supported; then
     log "This app version has no pinned Codex (runtime/codex-toolchain.json + runtime:bootstrap); skipping its install."
   fi

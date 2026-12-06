@@ -57,3 +57,8 @@ Assert-Native 'The task started WSL and holds it open'
 if (Get-SkoobiTask $definition) { throw 'The logon task survived uninstall.' }
 wsl.exe -d $distro -u root --cd $fixture --exec /bin/bash ./windows-install-fixture.sh removed
 Assert-Native 'Uninstall preserved instance data'
+
+# The source pin refers to the last public release until the new zip exists.
+# Exercise this checkout's Node and SQLite pair too, inside the same WSL kernel.
+wsl.exe -d $distro -u $user --cd $repo --exec /bin/bash .github/tests/windows-install-node.sh
+Assert-Native 'Candidate Node, native SQLite and systemd executable'

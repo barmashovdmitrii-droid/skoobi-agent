@@ -2,6 +2,14 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
+## 2.7.0
+
+- Skoobi supports Node.js 26 LTS on macOS, Linux and Windows 11 with WSL 2.
+  The Windows installer provisions Node 26.14.0 for the service. Existing Node
+  22 installations remain compatible with the updated SQLite driver.
+- The app and agent runner use better-sqlite3 13.2.0. Removing a memory link
+  preserves the remaining links as a JSON array with SQLite 3.54.
+
 ## 2.6.1
 
 - Public Codex installations use GPT-6.2 Sol (`gpt-6.2-sol`) with `xhigh`

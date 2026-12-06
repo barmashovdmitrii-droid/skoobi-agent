@@ -49,7 +49,7 @@ function run(
     encoding: 'utf8',
     env: {
       ...process.env,
-      PATH: `/opt/homebrew/opt/node@22/bin:${process.env.PATH || ''}`,
+      PATH: `${path.dirname(process.execPath)}:${process.env.PATH || ''}`,
       ...options.env,
     },
   });
@@ -66,7 +66,7 @@ function runResult(
     input: options.input,
     env: {
       ...process.env,
-      PATH: `/opt/homebrew/opt/node@22/bin:${process.env.PATH || ''}`,
+      PATH: `${path.dirname(process.execPath)}:${process.env.PATH || ''}`,
       ...options.env,
     },
   });
@@ -5084,7 +5084,7 @@ ${call} "$@"
     const fake = makeFakeCommands({ uname: pinnedPlatformUname });
     const env = () =>
       transportEnv(remote, home, {
-        PATH: `${fake.bin}:/opt/homebrew/opt/node@22/bin:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+        PATH: `${fake.bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
         SKOOBI_INSTALL_PROVIDER: 'codex',
       });
     const installArgs = [

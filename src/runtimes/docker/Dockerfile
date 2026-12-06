@@ -1,7 +1,7 @@
 # ClaudeClaw Agent Container
 # Runs Claude Agent SDK in isolated Linux VM with browser automation
 
-FROM node:22-slim
+FROM node:26.14.0-bookworm-slim
 
 # Install system dependencies for Chromium
 RUN apt-get update && apt-get install -y \

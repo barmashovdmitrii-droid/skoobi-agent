@@ -4,4 +4,4 @@ evals/document-reconciliation/fixtures/*.xlsx binary
 # WSL Bash reads these bytes directly from a Windows checkout.
 scripts/windows/*.sh text eol=lf
 scripts/windows/release.txt text eol=lf
-.github/tests/windows-install-fixture.sh text eol=lf
+.github/tests/windows-install*.sh text eol=lf

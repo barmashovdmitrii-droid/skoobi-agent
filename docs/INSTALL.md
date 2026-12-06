@@ -11,7 +11,7 @@ Ubuntu 24.04, startup at Windows sign-in, diagnostics and removal.
 ## Requirements
 
 - macOS, Ubuntu/Debian with a systemd user session, or Windows 11 x64 with Ubuntu 24.04 on WSL 2
-- Node.js 22 or newer and npm
+- Node.js 26 LTS and npm for new installations. Existing installations can also use Node.js 22 LTS.
 - Git, curl, `sqlite3`, and ripgrep (`rg`)
 - native build tools
 - Linux only: Bubblewrap (`bwrap`) and `socat`
@@ -27,15 +27,14 @@ build may take longer.
 
 #### macOS
 
-Install [Homebrew](https://brew.sh/) first if it is not already available, then
-run:
+Install Node.js 26 LTS and Homebrew, then run the commands below. [Download Node.js 26.14.0 LTS for macOS](https://nodejs.org/dist/v26.14.0/node-v26.14.0.pkg) · [Homebrew](https://brew.sh/)
 
 ```bash
 xcode-select -p >/dev/null 2>&1 || xcode-select --install
-brew install node@22 git sqlite ripgrep
+brew install git sqlite ripgrep
 
 mkdir -p "$HOME/.local/bin"
-export PATH="$(brew --prefix node@22)/bin:$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
 ```
 
 If macOS opens the Command Line Tools installer, wait for it to finish before
@@ -57,7 +56,7 @@ sudo apt-get install -y \
   NODE_SOURCE_DIR="$(mktemp -d)"
   trap 'rm -rf -- "$NODE_SOURCE_DIR"' EXIT
   chmod 700 "$NODE_SOURCE_DIR"
-  curl -fsSL https://deb.nodesource.com/setup_22.x \
+  curl -fsSL https://deb.nodesource.com/setup_26.x \
     -o "$NODE_SOURCE_DIR/setup.sh"
   sudo -E bash "$NODE_SOURCE_DIR/setup.sh"
   sudo apt-get install -y nodejs
@@ -128,7 +127,7 @@ directly in a shell command.
 Download both assets from the tagged release:
 
 ```bash
-VERSION=v2.6.1
+VERSION=v2.7.0
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh"
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh.sha256"
 ```

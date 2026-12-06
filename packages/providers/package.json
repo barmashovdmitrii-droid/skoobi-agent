@@ -45,7 +45,7 @@
   },
   "dependencies": {
     "@skoobi/shared": "*",
-    "better-sqlite3": "^11.8.1",
+    "better-sqlite3": "13.2.0",
     "yaml": "^2.8.3"
   }
 }

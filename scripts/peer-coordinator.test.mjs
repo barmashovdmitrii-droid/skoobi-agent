@@ -11,7 +11,7 @@ import {JobStore,atomicWrite,sha256,validateSnapshot} from '../ops/peer/skoobi-p
 import {enqueueResult} from '../ops/peer/skoobi-peer.mjs';
 
 it('peer coordinator preserves cancellation and receipts through disconnects and process races',()=>{
-  const output=execFileSync(process.execPath,['--test','ops/peer/skoobi-peer.node-test.mjs'],{
+  const output=execFileSync(process.execPath,['--test', '--test-reporter=tap','ops/peer/skoobi-peer.node-test.mjs'],{
     cwd:fileURLToPath(new URL('..',import.meta.url)),encoding:'utf8',timeout:30000,
   });
   expect(output).toMatch(/# fail 0\b/);

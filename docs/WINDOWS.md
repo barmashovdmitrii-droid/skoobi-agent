@@ -16,16 +16,19 @@ wsl --install --no-distribution
 
 ## 2. Скачайте и запустите установщик
 
-PowerShell скачает установщик из релиза v2.6.1, проверит SHA-256 архива и запустит установку. Новый Скуби использует модель `gpt-6.2-sol` с уровнем рассуждения `xhigh`.
+PowerShell скачает установщик из релиза v2.7.0, проверит SHA-256 архива и запустит установку. Скуби работает на Node.js 26 LTS внутри Ubuntu. Новая установка использует модель `gpt-6.2-sol` с уровнем рассуждения `xhigh`.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$release = 'https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.6.1'
+$release = 'https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.7.0'
 $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $archive = 'skoobi-windows-x64.zip'
 $zip = Join-Path $dir $archive
-$expected = '06bfc0106aee655df4789978606febe076dd5db8b5b438ff58f3fbffeb7f0fba'
+$metadata = Invoke-RestMethod 'https://api.github.com/repos/barmashovdmitrii-droid/skoobi-agent/releases/tags/v2.7.0'
+$asset = @($metadata.assets | Where-Object { $_.name -ceq $archive })
+if ($asset.Count -ne 1 -or $asset[0].digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'В данных релиза GitHub нет SHA-256 архива.' }
+$expected = $asset[0].digest.Substring(7)
 Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive" -OutFile $zip
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
     throw 'Windows installer SHA-256 mismatch'
@@ -36,7 +39,7 @@ Unblock-File -LiteralPath .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
 
-При ручной загрузке выберите `skoobi-windows-x64.zip` и соседний файл `.sha256`. После проверки архива распакуйте его, откройте PowerShell в папке с `install.ps1` и выполните две последние команды из блока. [Релиз v2.6.1](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/tag/v2.6.1)
+При ручной загрузке выберите `skoobi-windows-x64.zip` и соседний файл `.sha256`. После проверки архива распакуйте его, откройте PowerShell в папке с `install.ps1` и выполните две последние команды из блока. [Релиз v2.7.0](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/tag/v2.7.0)
 
 При первом запуске создаётся отдельная Ubuntu с именем `Skoobi`. Выберите обычное имя пользователя Linux и пароль. Когда увидите приглашение Ubuntu, введите `exit`, чтобы установщик продолжил. Пароль Linux понадобится для установки пакетов через `sudo`. Скуби и задача входа работают с обычными правами.
 

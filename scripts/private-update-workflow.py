@@ -350,8 +350,8 @@ def versions(repo):
         ('npm', ['bash', 'scripts/with-node22.sh', 'npm', '--version']),
     ):
         result[name] = capture(command, cwd=repo).decode().splitlines()[0][:200]
-    if not result['node'].startswith('v22.'):
-        fail('node22_required')
+    if not result['node'].startswith(('v22.', 'v26.')):
+        fail('node_22_or_26_lts_required')
     return result
 
 

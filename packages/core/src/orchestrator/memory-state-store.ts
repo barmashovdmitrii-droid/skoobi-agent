@@ -994,9 +994,11 @@ export function mutateMemoryState(
         db.prepare('DELETE FROM memory_project_read_metadata WHERE scope_key=? AND project_key=?').run(scopeId, dest.projectKey);
         // Erase incoming key references on a current writer. Lifetime checks
         // also protect a later re-open after an older binary performed a forget.
+        // Mark the subquery result as JSON at the json_set boundary so SQLite
+        // stores the remaining links as an array, including when it is empty.
         db.prepare(`UPDATE memory_project_read_metadata SET metadata_json=json_set(metadata_json,'$.links',
-          (SELECT json_group_array(json(edge.value)) FROM json_each(metadata_json,'$.links') edge
-            WHERE json_extract(edge.value,'$.key')<>?))
+          json((SELECT json_group_array(json(edge.value)) FROM json_each(metadata_json,'$.links') edge
+            WHERE json_extract(edge.value,'$.key')<>?)))
           WHERE scope_key=? AND EXISTS(SELECT 1 FROM json_each(metadata_json,'$.links') edge
             WHERE json_extract(edge.value,'$.key')=?)`).run(dest.projectKey, scopeId, dest.projectKey);
         const children = db

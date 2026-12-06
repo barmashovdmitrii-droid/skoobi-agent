@@ -214,7 +214,7 @@
   "dependencies": {
     "@skoobi/shared": "*",
     "@skoobi/providers": "*",
-    "better-sqlite3": "^11.8.1",
+    "better-sqlite3": "13.2.0",
     "googleapis": "^173.0.0",
     "pino": "^9.6.0",
     "@skoobi/memory": "*",

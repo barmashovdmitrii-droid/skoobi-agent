@@ -550,7 +550,7 @@ class PrivateUpdate(unittest.TestCase):
         wrapper = SCRIPT.with_name('with-node22.sh')
         if subprocess.run(['bash', str(wrapper), 'node', '--version'],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-            self.skipTest('Node 22 unavailable')
+            self.skipTest('Supported Node.js LTS unavailable')
         scripts = self.source / 'scripts'
         scripts.mkdir()
         (scripts / 'with-node22.sh').write_bytes(wrapper.read_bytes())

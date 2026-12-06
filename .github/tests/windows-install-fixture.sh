@@ -23,7 +23,29 @@ STUB
     test -x "$home_dir/.local/bin/skoobi"
     grep -Fxq 'SKOOBI_CODEX_MODEL=gpt-6.2-sol' "$instance/.env"
     grep -Fxq 'SKOOBI_CODEX_REASONING_EFFORT=xhigh' "$instance/.env"
-    test -f "$home_dir/.config/systemd/user/skoobi-default.service"
+    unit="$home_dir/.config/systemd/user/skoobi-default.service"
+    app="$home_dir/.skoobi/app/skoobi-agent"
+    node_binary="$(python3 - "$unit" <<'PYUNIT'
+import shlex, sys
+with open(sys.argv[1]) as unit:
+    command = next(line.removeprefix("ExecStart=") for line in unit if line.startswith("ExecStart="))
+print(shlex.split(command)[0].removeprefix(":"))
+PYUNIT
+)"
+    runuser -u "$account" -- "$node_binary" --input-type=commonjs - "$app" <<'NODE'
+const assert = require('node:assert/strict');
+const { createRequire } = require('node:module');
+const path = require('node:path');
+const app = process.argv[2];
+const oldDriver = require(path.join(app, 'package.json')).version.startsWith('2.6.');
+assert.equal(process.versions.node.split('.')[0], oldDriver ? '22' : '26');
+for (const origin of ['package.json', 'agent/runner/package.json']) {
+  const load = createRequire(path.join(app, origin));
+  const db = new (load('better-sqlite3'))(':memory:');
+  assert.equal(db.prepare('SELECT 1').pluck().get(), 1);
+  db.close();
+}
+NODE
     touch "$instance/windows-install-test"
     ;;
   removed)

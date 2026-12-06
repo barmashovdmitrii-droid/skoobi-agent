@@ -22,14 +22,14 @@ and source build can take longer.
 
 ### 1. Install system requirements
 
-On macOS with [Homebrew](https://brew.sh/):
+On macOS, install Node.js 26 LTS, then use Homebrew for the remaining tools. [Download Node.js 26.14.0 LTS for macOS](https://nodejs.org/dist/v26.14.0/node-v26.14.0.pkg) · [Homebrew](https://brew.sh/)
 
 ```bash
 xcode-select -p >/dev/null 2>&1 || xcode-select --install
-brew install node@22 git sqlite ripgrep
+brew install git sqlite ripgrep
 
 mkdir -p "$HOME/.local/bin"
-export PATH="$(brew --prefix node@22)/bin:$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
 ```
 
 Wait for the Command Line Tools installer to finish before continuing if
@@ -48,7 +48,7 @@ sudo apt-get install -y \
   NODE_SOURCE_DIR="$(mktemp -d)"
   trap 'rm -rf -- "$NODE_SOURCE_DIR"' EXIT
   chmod 700 "$NODE_SOURCE_DIR"
-  curl -fsSL https://deb.nodesource.com/setup_22.x \
+  curl -fsSL https://deb.nodesource.com/setup_26.x \
     -o "$NODE_SOURCE_DIR/setup.sh"
   sudo -E bash "$NODE_SOURCE_DIR/setup.sh"
   sudo apt-get install -y nodejs
@@ -68,7 +68,7 @@ sudo loginctl enable-linger "$USER"
 The installer warns when lingering is not confirmed; it never changes this
 host setting automatically.
 
-Confirm that Node.js 22 or newer is active:
+Check that the active Node.js major version is 26.
 
 ```bash
 node --version
@@ -94,7 +94,7 @@ uses the absolute Codex path found during installation.
 ### 4. Download and verify the release installer
 
 ```bash
-VERSION=v2.6.1
+VERSION=v2.7.0
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh"
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh.sha256"
 ```
