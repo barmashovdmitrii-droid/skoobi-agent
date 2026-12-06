@@ -167,6 +167,13 @@ jobs:
           chmod +x release-assets/install.sh
           cd release-assets
           shasum -a 256 install.sh > install.sh.sha256
+          mkdir windows
+          for file in install.ps1 setup-wsl.sh; do
+            git show "$SOURCE_COMMIT:scripts/windows/$file" > "windows/$file"
+          done
+          printf '%s %s\n' "$GITHUB_REF_NAME" "$(cut -d ' ' -f 1 install.sh.sha256)" > windows/release.txt
+          (cd windows && zip -X ../skoobi-windows-x64.zip install.ps1 setup-wsl.sh release.txt)
+          shasum -a 256 skoobi-windows-x64.zip > skoobi-windows-x64.zip.sha256
 
       - name: Create GitHub Release
         env:
@@ -179,6 +186,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             release-assets/install.sh \
             release-assets/install.sh.sha256 \
+            release-assets/skoobi-windows-x64.zip \
+            release-assets/skoobi-windows-x64.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --title "Skoobi $GITHUB_REF_NAME" \
             --generate-notes \

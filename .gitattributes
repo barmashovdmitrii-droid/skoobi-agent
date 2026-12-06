@@ -1,3 +1,7 @@
 # Generated PDF fixtures require exact bytes (xref offsets and hashes).
 evals/document-reconciliation/fixtures/*.pdf binary
 evals/document-reconciliation/fixtures/*.xlsx binary
+# WSL Bash reads these bytes directly from a Windows checkout.
+scripts/windows/*.sh text eol=lf
+scripts/windows/release.txt text eol=lf
+.github/tests/windows-install-fixture.sh text eol=lf
