@@ -3,6 +3,7 @@ import path from 'path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { loadSearchGatewayConfig } from './search-gateway.js';
 import {
   loadModelGatewayConfig,
   OpenAICompatibleModelGateway,
@@ -56,6 +57,25 @@ describe('ModelGateway role resolution', () => {
 });
 
 describe('ModelGateway config', () => {
+  it('uses the public Codex defaults with the installer template or an empty instance config', () => {
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'skoobi-gateway-defaults-'));
+    const envPath = path.join(dir, '.env');
+    process.env.CLAUDECLAW_ENV_FILE = envPath;
+    const expected = { model: 'gpt-6.2-sol', reasoningEffort: 'xhigh' };
+    try {
+      fs.copyFileSync(new URL('../../.env.example', import.meta.url), envPath);
+      expect(loadModelGatewayConfig()).toMatchObject({
+        type: 'codex_subscription_cli',
+        codex: { ...expected, enabled: true, allowModelDowngrade: false },
+      });
+      fs.writeFileSync(envPath, '');
+      expect(loadModelGatewayConfig().codex).toMatchObject(expected);
+      expect(loadSearchGatewayConfig()).toMatchObject(expected);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('opts into adaptive reasoning and re-reads it without changing model or speed', () => {
     const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'skoobi-adaptive-env-'));
     const envPath = path.join(dir, '.env');
@@ -88,7 +108,7 @@ describe('ModelGateway config', () => {
       [
         'SKOOBI_MODEL_GATEWAY_TYPE=codex_subscription_cli',
         'SKOOBI_CODEX_SUBSCRIPTION_ENABLED=true',
-        'SKOOBI_CODEX_REASONING_EFFORT=xhigh',
+        'SKOOBI_CODEX_REASONING_EFFORT=medium',
       ].join('\n'),
     );
     process.env.CLAUDECLAW_ENV_FILE = envPath;
@@ -97,7 +117,7 @@ describe('ModelGateway config', () => {
 
     expect(loaded.type).toBe('codex_subscription_cli');
     expect(loaded.codex?.enabled).toBe(true);
-    expect(loaded.codex?.reasoningEffort).toBe('xhigh');
+    expect(loaded.codex?.reasoningEffort).toBe('medium');
   });
 
   it('reads the fast-tier switch and its quota ceiling from .env', () => {

@@ -9,6 +9,8 @@ import {
   codexExecArgs,
   defaultCodexProcessRunner,
   safeSessionSlug,
+  DEFAULT_CODEX_MODEL,
+  DEFAULT_CODEX_REASONING_EFFORT,
   type CodexReasoningEffort,
   type CodexProcessRunner,
 } from './codex-subscription-gateway.js';
@@ -72,7 +74,7 @@ function boolFrom(value: unknown, fallback: boolean): boolean {
 }
 
 function reasoningEffortFrom(value: unknown): CodexReasoningEffort | '' {
-  const normalized = stringFrom(value).toLowerCase();
+  const normalized = stringFrom(value, DEFAULT_CODEX_REASONING_EFFORT).toLowerCase();
   if (
     normalized === 'none' ||
     normalized === 'minimal' ||
@@ -306,7 +308,7 @@ export function loadSearchGatewayConfig(
         process.env.SKOOBI_SEARCH_GATEWAY_MODEL,
       stringFrom(
         env.SKOOBI_CODEX_MODEL ?? process.env.SKOOBI_CODEX_MODEL,
-        'gpt-5.6-sol',
+        DEFAULT_CODEX_MODEL,
       ),
     ),
     reasoningEffort: reasoningEffortFrom(

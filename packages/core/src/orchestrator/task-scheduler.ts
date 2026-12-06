@@ -84,6 +84,10 @@ import {
   runtimeVisibleTasks,
   safeRuntimeSessionIdOrUndefined,
 } from './runtime-namespace.js';
+import {
+  DEFAULT_CODEX_MODEL,
+  DEFAULT_CODEX_REASONING_EFFORT,
+} from '@skoobi/providers/codex-subscription-gateway';
 import { createModelGateway, loadModelGatewayConfig } from './model-gateway.js';
 import { resolveCodexEffortPolicy, type CodexEffortDecision } from './codex-effort-policy.js';
 import { prepareScheduledMemoryRead } from './memory-task-scope.js';
@@ -490,9 +494,12 @@ export function buildCodexTaskInputConfig(
   > = loadModelGatewayConfig().codex ?? {};
   return {
     command: resolveCodexCommandPath(codex.command || 'codex'),
-    model: codex.model || 'gpt-5.6-sol',
+    model: codex.model || DEFAULT_CODEX_MODEL,
     fallbackModel: codex.allowModelDowngrade ? codex.fallbackModel : undefined,
-    reasoningEffort: reasoningDecision?.effort || codex.reasoningEffort || undefined,
+    reasoningEffort:
+      (reasoningDecision?.effort ??
+        codex.reasoningEffort ??
+        DEFAULT_CODEX_REASONING_EFFORT) || undefined,
     webSearchEnabled: codex.webSearchEnabled === true,
     timeoutMs: codexTaskTimeoutMs(group),
     ...(codex.serviceTier ? {

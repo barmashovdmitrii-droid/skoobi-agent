@@ -22,6 +22,7 @@ import {
   TIMEZONE,
   TRIGGER_PATTERN,
 } from './channel-config.js';
+import { loadModelGatewayConfig } from '@skoobi/providers/model-gateway';
 import { readEnvFile } from '@skoobi/shared/env';
 import {
   instanceProfile,
@@ -2434,6 +2435,9 @@ export function readSkoobiEngineRuntimeStatus(
     gatewayType === 'codex_subscription_cli' &&
     subscriptionEnabled &&
     (sandboxPrimary || guestLive || ownerLive);
+  const activeCodexConfig = codexActive
+    ? loadModelGatewayConfig().codex
+    : undefined;
   const groupFullAgentActive = Boolean(
     codexActive &&
     ownerLive &&
@@ -2444,13 +2448,15 @@ export function readSkoobiEngineRuntimeStatus(
 
   return {
     codexActive,
-    model: value('SKOOBI_CODEX_MODEL') || cliConfig.model,
+    model:
+      value('SKOOBI_CODEX_MODEL') || activeCodexConfig?.model || cliConfig.model,
     fallbackModel: allowDowngrade
       ? value('SKOOBI_CODEX_FALLBACK_MODEL') || cliConfig.fallback
       : undefined,
     degradedModel:
       value('SKOOBI_CHEAP_MODEL') || value('SKOOBI_QUOTA_DEGRADED_MODEL'),
-    reasoningEffort: value('SKOOBI_CODEX_REASONING_EFFORT'),
+    reasoningEffort:
+      value('SKOOBI_CODEX_REASONING_EFFORT') || activeCodexConfig?.reasoningEffort || undefined,
     route: sandboxPrimary
       ? 'full-agent для всех sandbox-чатов'
       : groupFullAgentActive

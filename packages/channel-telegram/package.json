@@ -49,6 +49,7 @@
   },
   "dependencies": {
     "@skoobi/memory": "*",
+    "@skoobi/providers": "*",
     "@skoobi/shared": "*",
     "@skoobi/voice-stt": "*",
     "@skoobi/voice-tts": "*",

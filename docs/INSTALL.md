@@ -107,7 +107,11 @@ codex login status
 ```
 
 `codex login` opens an official browser sign-in flow. The managed installer
-requires a successful `codex login status` for its default provider.
+requires a successful `codex login status` for its default provider. New
+instances use `gpt-6.2-sol` with `xhigh` reasoning. After linking your owner
+chat, use `/engine` in Telegram to see the configured model and reasoning
+effort. To override either value, set `SKOOBI_CODEX_MODEL` or
+`SKOOBI_CODEX_REASONING_EFFORT` in the instance’s `.env` and restart Skoobi.
 
 ### 3. Create the Telegram bot
 
@@ -124,7 +128,7 @@ directly in a shell command.
 Download both assets from the tagged release:
 
 ```bash
-VERSION=v2.6.0
+VERSION=v2.6.1
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh"
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh.sha256"
 ```

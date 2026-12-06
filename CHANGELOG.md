@@ -2,7 +2,12 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
-## Unreleased
+## 2.6.1
+
+- Public Codex installations use GPT-6.2 Sol (`gpt-6.2-sol`) with `xhigh`
+  reasoning for chat, scheduled tasks and search. To choose a different model
+  or effort, set `SKOOBI_CODEX_MODEL` or `SKOOBI_CODEX_REASONING_EFFORT`
+  in the instance’s `.env`.
 
 - Install the public Telegram assistant on Windows 11 x64 through Ubuntu 24.04
   on WSL 2. The PowerShell installer supports setup before a bot token is
