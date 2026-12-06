@@ -11,10 +11,10 @@ recalled decisions and handles edits to private Telegram messages. Review the
 
 ## Quick start
 
-**Windows 11 x64** — follow the [Windows setup guide / Установка на Windows](docs/WINDOWS.md).
-The PowerShell installer prepares Ubuntu 24.04, connects your Telegram bot
-and sets up startup at Windows sign-in. You can also prepare Skoobi before
-you have a bot token.
+On **Windows 11 x64**, the PowerShell installer prepares Ubuntu 24.04,
+connects your Telegram bot and sets up automatic startup at Windows sign-in.
+You can also prepare Skoobi before you have a bot token.
+[Windows setup in English](docs/WINDOWS.en.md) · [Установка на русском](docs/WINDOWS.md)
 
 The interactive setup takes about five minutes. The first dependency install
 and source build can take longer.
