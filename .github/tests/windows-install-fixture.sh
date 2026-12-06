@@ -9,7 +9,7 @@ case "$1" in
     useradd --create-home --shell /bin/bash "$account"
     printf '%s ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/loginctl\n' "$account" > /etc/sudoers.d/skoobi-ci
     chmod 440 /etc/sudoers.d/skoobi-ci
-    install -d -m 700 -o "$account" -g "$account" "$home_dir/.local/bin"
+    runuser -u "$account" -- mkdir -p "$home_dir/.local/bin"
     # The verified upstream installer requires a login for --no-start.
     # Simulate only that query; a prompt or any model invocation must fail.
     cat > "$home_dir/.local/bin/codex" <<'STUB'

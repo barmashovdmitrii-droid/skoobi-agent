@@ -35,9 +35,6 @@ read -r tag digest extra < "$script_dir/release.txt"
   die 'Invalid Windows package release pin.'
 instance="$HOME/.skoobi/instances/default"
 app="$HOME/.skoobi/app/skoobi-agent"
-if [[ "$mode" == Prepare ]] && { systemctl --user is-active --quiet "$unit" || systemctl --user is-enabled --quiet "$unit"; }; then
-  die 'This instance is already active or enabled. Prepare is for a stopped, unconfigured installation.'
-fi
 if [[ "$mode" == Activate && ! -f "$instance/.env" ]]; then die 'Prepare or install the instance first.'; fi
 if [[ -f "$app/package.json" ]]; then
   installed="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$app/package.json")"
@@ -57,6 +54,24 @@ if (( ${#missing[@]} )); then
   sudo apt-get update
   sudo apt-get install -y "${missing[@]}"
 fi
+cache="$HOME/.local/share/skoobi-windows"
+mkdir -p -- "$cache" "$HOME/.local/bin"
+stage="$(mktemp -d "$cache/setup.XXXXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+fetch() { curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 --output "$2" "$1"; }
+
+base="https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$tag"
+fetch "$base/install.sh" "$stage/install.sh"
+fetch "$base/install.sh.sha256" "$stage/install.sh.sha256"
+[[ "$(cat "$stage/install.sh.sha256")" == "$digest  install.sh" ]] || {
+  printf 'Skoobi: published checksum does not match this Windows package.\n' >&2
+  exit 65
+}
+(cd "$stage" && sha256sum --check install.sh.sha256) || {
+  printf 'Skoobi: Linux installer checksum mismatch.\n' >&2
+  exit 65
+}
+
 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-pid --unshare-net --die-with-parent /bin/true ||
   die 'Bubblewrap cannot start an isolated process. Check Ubuntu user-namespace/AppArmor policy before continuing.'
 if [[ "$(loginctl show-user "$(id -u)" -p Linger --value 2>/dev/null || true)" != yes ]]; then
@@ -68,11 +83,9 @@ for ((i=0; i<15; i++)); do
 done
 systemctl --user show-environment >/dev/null || die 'The systemd user manager is unavailable.'
 
-cache="$HOME/.local/share/skoobi-windows"
-mkdir -p -- "$cache" "$HOME/.local/bin"
-stage="$(mktemp -d "$cache/setup.XXXXXXXX")"
-trap 'rm -rf -- "$stage"' EXIT
-fetch() { curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 --output "$2" "$1"; }
+if [[ "$mode" == Prepare ]] && { systemctl --user is-active --quiet "$unit" || systemctl --user is-enabled --quiet "$unit"; }; then
+  die 'This instance is already active or enabled. Prepare is for a stopped, unconfigured installation.'
+fi
 
 if ! command -v npm >/dev/null || ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)' 2>/dev/null; then
   # Official Node.js Linux x64 distribution, installed only for this account.
@@ -103,11 +116,6 @@ if ! codex login status >/dev/null 2>&1; then
   codex login status
 fi
 
-base="https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$tag"
-fetch "$base/install.sh" "$stage/install.sh"
-fetch "$base/install.sh.sha256" "$stage/install.sh.sha256"
-[[ "$(cat "$stage/install.sh.sha256")" == "$digest  install.sh" ]] || die 'Published checksum does not match this Windows package.'
-(cd "$stage" && sha256sum --check install.sh.sha256) || die 'Linux installer checksum mismatch.'
 case "$mode" in
   Install) bash "$stage/install.sh" ;;
   Prepare) bash "$stage/install.sh" --yes --no-start ;;
