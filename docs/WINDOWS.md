@@ -25,10 +25,8 @@ $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $archive = 'skoobi-windows-x64.zip'
 $zip = Join-Path $dir $archive
-$checksum = "$zip.sha256"
+$expected = '06bfc0106aee655df4789978606febe076dd5db8b5b438ff58f3fbffeb7f0fba'
 Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive" -OutFile $zip
-Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive.sha256" -OutFile $checksum
-$expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
     throw 'Windows installer SHA-256 mismatch'
 }
