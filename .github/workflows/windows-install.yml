@@ -1,0 +1,33 @@
+name: Windows installer
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/windows/**'
+      - '.github/tests/windows-install*'
+      - '.github/workflows/windows-install.yml'
+      - '.github/workflows/release.yml'
+      - '.gitattributes'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/windows/**'
+      - '.github/tests/windows-install*'
+      - '.github/workflows/windows-install.yml'
+      - '.github/workflows/release.yml'
+      - '.gitattributes'
+
+permissions:
+  contents: read
+
+jobs:
+  wsl:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Prepare, keep alive and uninstall on WSL 2
+        shell: powershell
+        run: ./.github/tests/windows-install.ps1
