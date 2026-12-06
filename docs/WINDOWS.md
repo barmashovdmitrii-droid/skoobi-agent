@@ -4,7 +4,7 @@
 
 ## 1. Подготовьте Windows
 
-Если WSL ещё нет, откройте **PowerShell от имени администратора** и выполните:
+Если устанавливаете WSL впервые, выполните команду в **PowerShell от имени администратора**.
 
 ```powershell
 wsl --install --no-distribution
@@ -20,10 +20,10 @@ wsl --install --no-distribution
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$source = 'https://raw.githubusercontent.com/barmashovdmitrii-droid/skoobi-agent/493f354b01d8552fe7fe0b5b01bc87f881dbe8e8/scripts/windows'
+$source = 'https://raw.githubusercontent.com/barmashovdmitrii-droid/skoobi-agent/ba58b5722d9d53cb64c334bed39ff6bea5d8c2ad/scripts/windows'
 $files = @{
     'install.ps1'   = '9c1bacaf4906cfb441b74294a0750a105560e22a3ae3a5ee7b06c43c4e65eec2'
-    'setup-wsl.sh'  = '9f9d8793c9d0a4418a5aefb7d3db85f9cb399f8df55b70f736f17104d16b3312'
+    'setup-wsl.sh'  = 'b0f5493ac5c16fbea27944c4163c66f347f9b2370ba0b036c45036ad4e19b8fd'
     'release.txt'   = '1ea345bcac4de34f588b6115dcb7d89697063cb57afffd27ed3149fd99eebf33'
 }
 foreach ($file in $files.Keys) {
@@ -38,15 +38,15 @@ Unblock-File -LiteralPath .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
 
-Те же файлы можно [скачать в ZIP с исходниками](https://github.com/barmashovdmitrii-droid/skoobi-agent/archive/493f354b01d8552fe7fe0b5b01bc87f881dbe8e8.zip). Установщик находится в папке `scripts/windows`. В релизах, где приложен отдельный `skoobi-windows-x64.zip`, проверьте SHA-256 архива по соседнему файлу `.sha256`, распакуйте его и выполните последнюю команду из блока в каталоге с `install.ps1`.
+Те же файлы можно [скачать в ZIP с исходниками](https://github.com/barmashovdmitrii-droid/skoobi-agent/archive/ba58b5722d9d53cb64c334bed39ff6bea5d8c2ad.zip). Установщик находится в папке `scripts/windows`. В релизах, где приложен отдельный `skoobi-windows-x64.zip`, проверьте SHA-256 архива по соседнему файлу `.sha256`, распакуйте его и выполните две последние команды из блока в каталоге с `install.ps1`.
 
 При первом запуске создаётся отдельная Ubuntu с именем `Skoobi`. Выберите обычное имя пользователя Linux и пароль. Когда увидите приглашение Ubuntu, введите `exit`, чтобы установщик продолжил. Пароль Linux понадобится для установки пакетов через `sudo`. Скуби и задача входа работают с обычными правами.
 
-Установщик проверяет Bubblewrap и systemd, устанавливает недостающие зависимости и предлагает войти в Codex **внутри Ubuntu**. Откройте показанную ссылку в браузере Windows. Создайте бота через `/newbot` в [BotFather](https://t.me/BotFather). Введите токен в скрытое поле установщика. Перед запуском Скуби проверит токен через Telegram.
+Установщик проверяет Bubblewrap и systemd, устанавливает недостающие зависимости и предлагает войти в Codex **внутри Ubuntu**. Откройте показанную ссылку в браузере Windows. Создайте бота командой `/newbot` в BotFather и введите токен в скрытое поле установщика. Перед запуском Скуби проверит токен через Telegram. [BotFather](https://t.me/BotFather)
 
 Если хотите использовать уже подготовленную Ubuntu 24.04 под WSL 2, добавьте к команде запуска `-Distribution Ubuntu-24.04`; для выбора существующей обычной учётной записи добавьте `-LinuxUser имя`. Используйте эти же параметры при дальнейших запусках. Повторный запуск обнаруживает зарегистрированный дистрибутив.
 
-**Если токена пока нет**, вместо последней команды в блоке выше выполните первую команду ниже. Она соберёт приложение после входа в Codex и оставит бота остановленным. Вторую команду выполните, когда появится токен:
+**Если токена пока нет**, вместо последней команды в блоке выше выполните первую команду ниже. Она соберёт приложение после входа в Codex и оставит бота остановленным. Когда получите токен, вернитесь в этот же каталог для активации.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mode Prepare
@@ -56,7 +56,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mod
 
 ## 3. Привяжите личный чат и проверьте ответ
 
-Отправьте боту `/chatid` **в личном чате**. Откройте Ubuntu из PowerShell:
+Отправьте боту `/chatid` **в личном чате**. Чтобы привязать этот чат, сначала откройте Ubuntu из PowerShell.
 
 ```powershell
 wsl -d Skoobi --cd '~'
@@ -75,7 +75,7 @@ skoobi doctor
 
 ## Состояние, обновление и удаление
 
-Из PowerShell:
+Состояние установки можно посмотреть в PowerShell.
 
 ```powershell
 Set-Location (Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup')
@@ -86,7 +86,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mod
 
 Код находится в `~/.skoobi/app/skoobi-agent`, настройки, привязка владельца и история — в `~/.skoobi/instances/default`. Перед обновлением остановите службу командой `systemctl --user stop skoobi-default` и сохраните приватную копию каталога экземпляра. Для обновления используйте проверенный установщик нужного релиза по [инструкции для Ubuntu](INSTALL.md#common-operations). Он сначала собирает версию отдельно. При обычном обновлении сохраняются настройки и задача входа в Windows.
 
-Для удаления приложения, службы и задачи входа с сохранением Ubuntu и данных экземпляра:
+Режим `Uninstall` удаляет приложение, службу и задачу входа. Ubuntu и каталог экземпляра сохраняются.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mode Uninstall
@@ -104,7 +104,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mod
 
 Для голосовых установите в Ubuntu `ffmpeg` и `python3-venv`. Для локального распознавания нужны Linux-версия `whisper-cli` и многоязычная модель. Укажите их абсолютные Linux-пути в `WHISPER_BIN` и `WHISPER_MODEL` в файле `.env` экземпляра. Для CPU установите `WHISPER_NO_GPU=true`.
 
-Для озвучивания через Edge выполните в Ubuntu:
+Для озвучивания через Edge создайте отдельное окружение в Ubuntu.
 
 ```bash
 bash "$HOME/.skoobi/app/skoobi-agent/scripts/setup-edge-tts.sh" \
@@ -113,4 +113,4 @@ bash "$HOME/.skoobi/app/skoobi-agent/scripts/setup-edge-tts.sh" \
 
 В `.env` экземпляра установите `TTS_PROVIDER=edge` и пропишите напечатанные скриптом `EDGE_TTS_BIN` и `EDGE_TTS_SCRIPT`. Для выбора голоса задайте `voice.edgeVoice` в `config/instance.json` экземпляра, сохранив остальные ключи. Например, `ru-RU-DmitryNeural`. Текст для синтеза передаётся службе Microsoft. После `skoobi restart` отправьте короткое голосовое и отдельно попросите голосовой ответ.
 
-В публичном пакете Windows-компаньон для снимков экрана, кликов и ввода с клавиатуры пока недоступен. Для установки бота расширенный доступ к рабочему столу не требуется.
+Снимки экрана, клики и ввод с клавиатуры на рабочем столе Windows проверялись в отдельном прототипе. Публичный установщик сохраняет стандартную изоляцию Скуби.
