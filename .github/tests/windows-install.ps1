@@ -21,7 +21,10 @@ $pin = Join-Path $package 'release.txt'
 $original = [IO.File]::ReadAllText($pin)
 [IO.File]::WriteAllText($pin, ($original -replace '[0-9a-f]{64}', ('0' * 64)))
 $rejected = $false
-try { & $setup -Mode Prepare -Distribution $distro -LinuxUser $user } catch { $rejected = $true }
+try { & $setup -Mode Prepare -Distribution $distro -LinuxUser $user } catch {
+    if ($_.Exception.Message -notmatch 'exit 65\)') { throw }
+    $rejected = $true
+}
 if (-not $rejected) { throw 'Accepted an incorrect release checksum.' }
 wsl.exe -d $distro -u $user --exec /usr/bin/test ! -e /home/skoobici/.skoobi/app/skoobi-agent
 Assert-Native 'No application after failed preparation'
