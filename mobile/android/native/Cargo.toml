@@ -1,0 +1,21 @@
+[package]
+name = "skoobi-android"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jni-sys = "0.4.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+skoobi-gateway = { path = "../../gateway" }
+
+skoobi-gigaam = { path = "../../../packages/voice-stt/gigaam" }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
+
+[dev-dependencies]
+tempfile = "3"

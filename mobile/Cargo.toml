@@ -1,0 +1,7 @@
+[workspace]
+members = ["gateway", "android/native"]
+resolver = "3"
+
+[profile.release]
+lto = true
+strip = "symbols"

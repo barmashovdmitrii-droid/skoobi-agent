@@ -1,0 +1,26 @@
+name: Android client
+
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'packages/voice-stt/gigaam/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the Android client
+        run: |
+          cargo fmt --manifest-path mobile/Cargo.toml --all --check
+          cargo clippy --manifest-path mobile/Cargo.toml --workspace --locked -- -D warnings
+          cargo test --manifest-path mobile/Cargo.toml --locked
+          python3 -m py_compile mobile/android/build-apk.py mobile/android/native_assets.py
