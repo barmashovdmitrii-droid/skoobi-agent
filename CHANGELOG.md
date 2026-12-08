@@ -2,6 +2,16 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
+## 2.7.1
+
+- Update the ZIP reader and WhatsApp WebSocket dependency, and the process
+  launcher used by the agent runner on Windows.
+- Use the fixed Zod 4 validator for sandbox settings and refresh the CA
+  certificate bundle used by optional Edge voice synthesis.
+- Existing Edge voice installations can apply the new certificate bundle
+  by running `bash scripts/setup-edge-tts.sh --replace` from the upgraded
+  checkout. The script saves the previous environment for rollback.
+
 ## 2.7.0
 
 - Skoobi supports Node.js 26 LTS on macOS, Linux and Windows 11 with WSL 2.

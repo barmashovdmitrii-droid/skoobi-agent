@@ -46,5 +46,5 @@ the task and reports the type of limit in the originating chat. Review
 unneeded mount or domain entries and submit the task again after correcting
 the configuration. Keep required deny rules in place.
 
-The sandbox runtime still uses Zod 3. These host checks limit the size of
-input that reaches its validator. [Dependency advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+The sandbox runtime validates these settings with the same Zod 4 release
+as the host. The size limits also apply before validation.

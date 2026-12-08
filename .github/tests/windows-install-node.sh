@@ -46,6 +46,13 @@ for (const manifest of ['package.json', 'agent/runner/package.json']) {
   assert.equal(db.prepare('SELECT 1').pluck().get(), 1);
   db.close();
 }
+const app = createRequire(path.resolve('package.json'));
+const sandbox = createRequire(app.resolve('@anthropic-ai/sandbox-runtime'));
+assert.equal(sandbox.resolve('zod/package.json'), app.resolve('zod/package.json'));
+const runner = createRequire(path.resolve('agent/runner/package.json'));
+const child = runner('cross-spawn').sync(process.execPath, ['-p', '6 * 7'], { encoding: 'utf8' });
+assert.equal(child.status, 0);
+assert.equal(child.stdout.trim(), '42');
 NODE
 )
 mkdir -p "$scratch/prefix/instances/ci"

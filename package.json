@@ -1,6 +1,6 @@
 {
   "name": "skoobi-agent",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "private": true,
   "description": "Telegram-first personal assistant runtime with isolated agent execution, memory, tools, and optional local integrations.",
   "license": "MIT",
@@ -77,6 +77,9 @@
     "node": ">=22"
   },
   "overrides": {
+    "@anthropic-ai/sandbox-runtime@^0.0.42": {
+      "zod": "$zod"
+    },
     "gaxios": "^7.3.0",
     "postcss": "^8.5.23",
     "shell-quote": "^1.12.0"

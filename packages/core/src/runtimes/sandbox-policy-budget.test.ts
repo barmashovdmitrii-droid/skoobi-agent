@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { SandboxRuntimeConfigSchema } from '@anthropic-ai/sandbox-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   assertSandboxPolicyInputs,
@@ -110,6 +111,28 @@ describe('sandbox policy budgets', () => {
 });
 
 describe('sandbox policy round trip', () => {
+  it('validates the encoded host policy with the installed sandbox runtime', () => {
+    const settings = {
+      ...policy(),
+      ignoreViolations: { 'example-tool': ['/tmp/example'] },
+      ripgrep: { command: 'rg', args: ['--hidden'] },
+    };
+    const decoded = JSON.parse(encodeSandboxPolicy(settings).toString('utf8'));
+    expect(SandboxRuntimeConfigSchema.parse(decoded)).toEqual(settings);
+    expect(
+      SandboxRuntimeConfigSchema.safeParse({
+        ...decoded,
+        ignoreViolations: { 'example-tool': '/tmp/example' },
+      }).success,
+    ).toBe(false);
+    expect(
+      SandboxRuntimeConfigSchema.safeParse({
+        ...decoded,
+        filesystem: { ...settings.filesystem, denyWrite: 'invalid' },
+      }).success,
+    ).toBe(false);
+  });
+
   let dir: string | undefined;
   afterEach(() => {
     vi.restoreAllMocks();
