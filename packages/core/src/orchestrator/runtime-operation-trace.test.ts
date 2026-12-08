@@ -174,8 +174,15 @@ describe('message to actual transport trace', () => {
       });
     });
     const first = timeline('one');
-    expect(first.attempts).toEqual(timeline('two').attempts);
-    expect(first.attempts[0].inputCount).toBe(2);
+    const second = timeline('two');
+    expect(first.attempts).toHaveLength(1);
+    const attempt = first.attempts[0];
+    expect(attempt.inputCount).toBe(2);
+    // Each input records its own link time within the same attempt.
+    expect(second.attempts).toEqual([{ ...attempt, linkedAt: expect.any(Number) }]);
+    for (const link of [attempt, second.attempts[0]]) {
+      expect(link.linkedAt).toBeGreaterThanOrEqual(attempt.createdAt);
+    }
     expect(first.spans.find((s) => s.stage === 'delivery')).toMatchObject({
       status: 'succeeded',
       details: { reason: 'api_acknowledged', deliveryKind: 'final' },
