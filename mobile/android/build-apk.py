@@ -3,7 +3,7 @@
 import argparse
 import os
 import json
-from native_assets import build_assets
+from native_assets import build_assets, rust_notices
 from pathlib import Path
 import platform
 import shutil
@@ -59,6 +59,9 @@ def main():
          "--package", "skoobi-android", "--target", TARGET, "--target-dir", target_dir])
     lib = target_dir / TARGET / "release/libskoobi_android.so"
     assets, names = build_assets(target_dir)
+    metadata = run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline",
+                    "--filter-platform", TARGET, "--manifest-path", RUST / "Cargo.toml"],
+                   capture_output=True, text=True)
     for native in (lib, assets / "libonnxruntime.so"):
         segments = run([native_tools / "llvm-readelf", "-lW", native], capture_output=True, text=True)
         loads = [line.split() for line in segments.stdout.splitlines() if line.strip().startswith("LOAD ")]
@@ -106,6 +109,7 @@ def main():
                 if name != "libonnxruntime.so":
                     apk.write(assets / name, "assets/voice/" + name, zipfile.ZIP_DEFLATED)
             apk.write(RUST.parent / "LICENSE", "assets/LICENSE-Skoobi.txt", zipfile.ZIP_DEFLATED)
+            apk.writestr("assets/RUST-NOTICES.txt", rust_notices(json.loads(metadata.stdout)), zipfile.ZIP_DEFLATED)
         aligned = scratch / "aligned.apk"
         signed = scratch / "signed.apk"
         run([tools / "zipalign", "-P", "16", "4", unsigned, aligned])

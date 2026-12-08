@@ -40,3 +40,26 @@ def build_assets(cache):
                 if not desktop["matches"](target, expected):
                     raise
     return target, sorted(expected)
+
+def rust_notices(metadata):
+    """Keep third-party attribution in the APK, without build-machine paths."""
+    licenses = {}
+    headers = []
+    for crate in sorted(metadata["packages"], key=lambda c: (c["name"], c["version"])):
+        if not crate["source"]:
+            continue
+        root = Path(crate["manifest_path"]).parent
+        files = {p for p in root.iterdir() if p.is_file() and p.name.upper().startswith(
+            ("LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT", "UNLICENSE"))}
+        if crate.get("license_file"):
+            files.add(root / crate["license_file"])
+        references = []
+        for file in sorted(files):
+            contents = file.read_text(encoding="utf-8", errors="replace").strip()
+            number = licenses.setdefault(contents, len(licenses) + 1)
+            references.append(str(number))
+        headers.append("{} {} ({})  {}".format(crate["name"], crate["version"],
+                       crate.get("license") or "see license file", ", ".join(references)))
+    sections = ["Rust dependencies", *headers]
+    sections.extend("\n[{}]\n{}".format(number, contents) for contents, number in licenses.items())
+    return "\n".join(sections) + "\n"
