@@ -76,6 +76,7 @@ def ready(target, expected):
         return (json.loads((target / "installed.json").read_text()) == expected
                 and os.access(target / "synthesize", os.X_OK)
                 and os.access(target / "venv/bin/python", os.X_OK)
+                and any(file.is_file() for file in (target / "venv/lib").glob("python*/encodings/__init__.py"))
                 and all(digest(target / name) == expected[name] for name in (*FILES, WEIGHTS)))
     except (OSError, ValueError):
         return False
@@ -114,8 +115,11 @@ def install(target, tag, expected):
             prefix = generation / "venv"
             env = {k: v for k, v in os.environ.items() if not k.startswith(("MAMBA_", "CONDA_", "PIP_", "PYTHON"))}
             env.update(MAMBA_ROOT_PREFIX=str(work / "mamba"), PYTHONNOUSERSITE="1")
-            subprocess.run([str(tool), "create", "--no-rc", "--yes", "--prefix", str(prefix),
+            subprocess.run([str(tool), "create", "--no-rc", "--yes", "--always-copy", "--prefix", str(prefix),
                             "--file", str(SOURCE / "locks" / (tag + ".lock"))], check=True, env=env)
+            # PRoot can emulate hard links with symlinks into the package cache.
+            # Test the finished runtime with its download cache already gone.
+            shutil.rmtree(work / "mamba")
             python = prefix / "bin/python"
             subprocess.run([str(python), "-I", "-m", "pip", "--isolated", "install",
                             "--index-url", "https://pypi.org/simple", "--no-deps", "--no-build-isolation",
