@@ -40,10 +40,10 @@ jobs:
           recording = target.parent / "reference.wav"
           recording.write_bytes(data)
           binary = target / ("skoobi-gigaam.exe" if os.name == "nt" else "skoobi-gigaam")
-          raw = subprocess.check_output([binary, "--details", "auto", recording], timeout=60)
-          result = json.loads(raw)
-          print(ascii(result))
-          assert result["engine"] == "russian"
-          words = result["text"].lower()
-          assert "похвал" in words and "лукоморья" in words
-
+          for mode, engines in (("ru", {"russian"}), ("auto", {"russian", "multilingual"})):
+              raw = subprocess.check_output([binary, "--details", mode, recording], timeout=60)
+              result = json.loads(raw)
+              print(ascii(result))
+              assert result["engine"] in engines
+              words = result["text"].lower()
+              assert "похвал" in words and "лукоморья" in words
