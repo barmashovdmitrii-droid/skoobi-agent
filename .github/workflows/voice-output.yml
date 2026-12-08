@@ -1,0 +1,63 @@
+name: Local Russian voice
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'packages/voice-tts/**'
+      - 'scripts/install-oksana.py'
+      - 'scripts/install.sh'
+      - 'scripts/update.sh'
+      - '.github/workflows/voice-output.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  synthesize:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Oksana and synthesize a Russian reply offline
+        shell: python
+        run: |
+          import array, os, subprocess, sys, wave
+          from pathlib import Path
+          work = Path(os.environ["RUNNER_TEMP"]) / "voice test"
+          work.mkdir()
+          target = work / "voice"
+          setup = [sys.executable, "scripts/install-oksana.py", "--target", str(target)]
+          settings = work / "instance.env"
+          settings.write_text("TTS_PROVIDER=local\n", encoding="utf-8")
+          subprocess.run(setup + ["--instance-env", str(settings)], check=True)
+          assert not target.exists()
+          subprocess.run(setup, check=True)
+          subprocess.run(setup + ["--check"], check=True)
+          ready = target.resolve()
+          subprocess.run(setup, check=True)
+          assert target.resolve() == ready
+          text, wav = work / "text.txt", work / "reply.wav"
+          text.write_text("Скуби, встреча сегодня в 14:30.", encoding="utf-8")
+          offline = """
+          import runpy, sys
+          def guard(event, args):
+              if event.startswith("socket."):
+                  raise RuntimeError("Unexpected network access during speech synthesis")
+          sys.addaudithook(guard)
+          sys.argv = sys.argv[1:]
+          runpy.run_path(sys.argv[0], run_name="__main__")
+          """
+          subprocess.run([str(target / "venv/bin/python"), "-I", "-c", offline,
+                          str(target / "synthesize.py"), "--file", str(text), "--output", str(wav)],
+                         check=True, timeout=120)
+          with wave.open(str(wav)) as audio:
+              assert (audio.getnchannels(), audio.getframerate(), audio.getsampwidth()) == (1, 48000, 2)
+              assert audio.getnframes() > 24000
+              assert max(array.array("h", audio.readframes(audio.getnframes()))) > 300

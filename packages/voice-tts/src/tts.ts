@@ -1,7 +1,8 @@
 /**
  * Text-to-speech synthesis for outbound voice messages.
  * Supports providers selected via TTS_PROVIDER env var:
- *   - "edge" (default): Microsoft Edge TTS neural voice → mp3 → OGG opus
+ *   - "silero" (default): local Russian Oksana voice → WAV → OGG opus
+ *   - "edge": Microsoft Edge TTS neural voice → mp3 → OGG opus
  *   - "local": macOS `say` or Linux RHVoice + ffmpeg → OGG opus
  *   - "rhvoice": Linux RHVoice + ffmpeg → OGG opus
  *   - "espeak-ng": Linux espeak-ng + ffmpeg → OGG opus
@@ -35,6 +36,7 @@ const execFileAsync = promisify(execFile);
 
 const ttsEnv = readEnvFile([
   'TTS_PROVIDER',
+  'SILERO_TTS_BIN',
   'EDGE_TTS_BIN',
   'EDGE_TTS_SCRIPT',
   'TTS_VOICE',
@@ -62,8 +64,20 @@ const ttsEnv = readEnvFile([
 const PROVIDER = (
   process.env.TTS_PROVIDER ||
   ttsEnv.TTS_PROVIDER ||
-  'edge'
+  'silero'
 ).toLowerCase();
+const SILERO_BIN =
+  process.env.SILERO_TTS_BIN ||
+  ttsEnv.SILERO_TTS_BIN ||
+  path.join(
+    os.homedir(),
+    '.local',
+    'share',
+    'skoobi',
+    'voice',
+    'silero-oksana',
+    'synthesize',
+  );
 const EDGE_TTS_BIN =
   process.env.EDGE_TTS_BIN || ttsEnv.EDGE_TTS_BIN || DEFAULT_EDGE_TTS_BIN;
 const EDGE_TTS_SCRIPT =
@@ -219,6 +233,22 @@ async function synthMacSay(text: string, outOgg: string): Promise<void> {
     await convertAudioToTelegramOgg(aiff, outOgg);
   } finally {
     fs.unlink(aiff, () => undefined);
+  }
+}
+
+async function synthSilero(text: string, outOgg: string): Promise<void> {
+  const source = outOgg + '.txt';
+  const wav = outOgg + '.wav';
+  try {
+    await fs.promises.writeFile(source, text, { mode: 0o600, flag: 'wx' });
+    await execFileAsync(SILERO_BIN, ['--file', source, '--output', wav], {
+      timeout: 360_000,
+    });
+    await convertAudioToTelegramOgg(wav, outOgg);
+  } finally {
+    await Promise.all(
+      [source, wav].map((file) => fs.promises.rm(file, { force: true })),
+    );
   }
 }
 
@@ -510,6 +540,7 @@ function azureTtsVoice(): string {
  * profile). `provider` is in lower case.
  */
 function isEdgeProvider(provider: string): boolean {
+  if (provider === 'silero') return false;
   return (
     provider === 'edge' ||
     instanceProfile().voice.edgeProviderAliases.includes(provider)
@@ -527,7 +558,9 @@ async function synthConfiguredProvider(
   text: string,
   outOgg: string,
 ): Promise<void> {
-  if (provider === 'openai') {
+  if (provider === 'silero') {
+    await synthSilero(text, outOgg);
+  } else if (provider === 'openai') {
     await synthOpenAI(text, outOgg);
   } else if (provider === 'azure') {
     await synthAzure(text, outOgg);
@@ -612,6 +645,7 @@ export function ttsProvider(): string {
 }
 
 export function ttsVoiceName(): string {
+  if (PROVIDER === 'silero') return 'ru_oksana';
   if (PROVIDER === 'openai') return OPENAI_VOICE;
   if (PROVIDER === 'azure') return azureTtsVoice();
   if (isEdgeProvider(PROVIDER)) return edgeVoiceName();

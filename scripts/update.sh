@@ -1262,6 +1262,10 @@ main() {
   fi
 
   build_staged_release
+  if [[ "$DRY_RUN" == 0 && -f "$STAGE_DIR/scripts/install-oksana.py" ]]; then
+    python3 "$STAGE_DIR/scripts/install-oksana.py" --instance-env "$INSTANCE_DIR/.env" ||
+      die "Could not prepare the selected local voice before switching releases."
+  fi
   stop_managed_service
   switch_release
   write_marker

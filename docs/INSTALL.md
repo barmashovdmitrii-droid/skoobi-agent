@@ -570,3 +570,16 @@ This foreground process must remain running.
 On Apple Silicon with macOS 14 or later and on x86-64 or ARM64 Linux with glibc 2.28 or later (including WSL 2), install FFmpeg and Python 3.8 or later. A standard service installation downloads the verified GigaAM models once, about 550 MiB per user. Pass `--with-voice` to require a successful voice setup or `--without-voice` to skip the download.
 
 For an existing installation, run `python3 scripts/install-gigaam.py` in the app directory. The script verifies SHA-256 digests and runs the native recognizer before activation. Run it with `--check` to verify the installed files. The same script supports native 64-bit Windows with Python and FFmpeg. Telegram, WhatsApp and audio from videos use the local helper. Russian speech uses GigaAM v3 E2E-CTC. GigaAM Multilingual handles Kazakh and mixed speech. A configured Whisper installation remains available for other languages.
+
+## Local spoken replies
+
+New installations use the Russian Silero voice Oksana for Telegram voice replies on macOS and Linux with Intel x86-64 or ARM64 CPUs, including Ubuntu on Windows 11 with WSL 2. Install Python 3 and FFmpeg alongside the other system requirements. During installation Skoobi downloads the 92 MB model, a CPU runtime and Russian pronunciation dictionaries. Once installed, speech synthesis works offline.
+
+To add Oksana to an existing installation, run these commands in its application directory.
+
+```bash
+python3 scripts/install-oksana.py
+python3 scripts/install-oksana.py --check
+```
+
+Set `TTS_PROVIDER=silero` in the instance’s `.env`, run `skoobi restart`, then ask for a voice reply in Telegram. Updates preserve an explicitly selected provider. Use `--without-voice` for a new installation if you want to skip the voice downloads.
