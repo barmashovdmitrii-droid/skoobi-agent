@@ -104,7 +104,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mod
 
 ## Voice messages and the Windows desktop
 
-For voice messages, install `ffmpeg` and `python3-venv` in Ubuntu. For local transcription, install the Linux version of `whisper-cli` and a multilingual Whisper model. Set `WHISPER_BIN` and `WHISPER_MODEL` to their absolute Linux paths in the instance’s `.env` file. For CPU transcription, set `WHISPER_NO_GPU=true`.
+For voice messages, install `ffmpeg` and `python3` in Ubuntu. The standard service installation downloads GigaAM. For an existing installation, run `python3 scripts/install-gigaam.py` in the app directory inside WSL. The one-time download is about 550 MiB. Speech recognition runs locally. Voice replies also require `python3-venv`.
 
 For spoken replies using Edge, create a separate Python environment in Ubuntu.
 

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 import { readEnvFile } from '@skoobi/shared/env';
+import { localGigaamBinary } from '@skoobi/shared/binary-paths';
 import {
   collectLaunchdServices,
   listedMainServiceLabel,
@@ -883,6 +884,7 @@ export function collectModules(): ModuleRow[] {
   const env = readEnvFile([
     'SKOOBI_WHATSAPP_CHANNEL_ENABLED',
     'SKOOBI_WHATSAPP_PERSONAL_OBSERVER_ENABLED',
+    'SKOOBI_GIGAAM_BIN',
     'WHISPER_MODEL',
     'WHISPER_LANG',
     'WHISPER_ACCURACY_MODE',
@@ -891,6 +893,7 @@ export function collectModules(): ModuleRow[] {
     'SKOOBI_GOOGLE_WORKSPACE_ENABLED',
     'WEBHOOK_SECRET',
   ]);
+  const gigaam = localGigaamBinary(process.env.SKOOBI_GIGAAM_BIN || env.SKOOBI_GIGAAM_BIN);
   const on = (v: string | undefined) =>
     ['1', 'true', 'yes', 'on'].includes(String(v || '').toLowerCase());
   return [
@@ -911,10 +914,10 @@ export function collectModules(): ModuleRow[] {
     {
       id: 'voice_stt',
       title: 'Голосовые сообщения',
-      desc: env.WHISPER_MODEL
+      desc: gigaam ? 'Локальное распознавание GigaAM' : env.WHISPER_MODEL
         ? `Локальный whisper.cpp · язык ${env.WHISPER_LANG || 'auto'} · режим ${env.WHISPER_ACCURACY_MODE || 'обычный'} · ${on(env.WHISPER_NO_GPU) ? 'CPU' : 'Metal'}`
         : 'Локальная модель распознавания не указана',
-      on: Boolean(env.WHISPER_MODEL),
+      on: Boolean(gigaam || env.WHISPER_MODEL),
       kind: 'info',
       restartNeeded: false,
     },

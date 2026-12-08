@@ -563,3 +563,10 @@ manually from the instance directory:
 ```
 
 This foreground process must remain running.
+
+
+## Local voice recognition
+
+On Apple Silicon with macOS 14 or later and on x86-64 or ARM64 Linux with glibc 2.28 or later (including WSL 2), install FFmpeg and Python 3.8 or later. A standard service installation downloads the verified GigaAM models once, about 550 MiB per user. Pass `--with-voice` to require a successful voice setup or `--without-voice` to skip the download.
+
+For an existing installation, run `python3 scripts/install-gigaam.py` in the app directory. The script verifies SHA-256 digests and runs the native recognizer before activation. Run it with `--check` to verify the installed files. The same script supports native 64-bit Windows with Python and FFmpeg. Telegram, WhatsApp and audio from videos use the local helper. Russian speech uses GigaAM v3 E2E-CTC. GigaAM Multilingual handles Kazakh and mixed speech. A configured Whisper installation remains available for other languages.

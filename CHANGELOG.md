@@ -2,6 +2,11 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
+## 2.8.0
+
+- Telegram and WhatsApp can transcribe voice messages locally with GigaAM v3 for Russian and GigaAM Multilingual for Kazakh and mixed speech. Existing installations can add the models with `python3 scripts/install-gigaam.py`. Configured Whisper remains available for other languages.
+- The standard service installer sets up the native recognizer on supported hosts with FFmpeg. Use `--without-voice` to skip the model download.
+
 ## 2.7.1
 
 - Update the ZIP reader and WhatsApp WebSocket dependency, and the process

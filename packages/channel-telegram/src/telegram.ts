@@ -24,6 +24,7 @@ import {
 } from './channel-config.js';
 import { loadModelGatewayConfig } from '@skoobi/providers/model-gateway';
 import { readEnvFile } from '@skoobi/shared/env';
+import { localGigaamBinary } from '@skoobi/shared/binary-paths';
 import {
   instanceProfile,
   instanceProfileStatus,
@@ -4529,7 +4530,8 @@ export class TelegramChannel implements Channel {
     // then a few human facts. Technical details live in /health and /engine.
     this.bot.command('status', async (ctx) => {
       if (!requireMainChat(this.opts, ctx)) return;
-      const env = readEnvFile(['WHISPER_MODEL']);
+      const env = readEnvFile(['SKOOBI_GIGAAM_BIN', 'WHISPER_MODEL']);
+      const gigaam = localGigaamBinary(process.env.SKOOBI_GIGAAM_BIN || env.SKOOBI_GIGAAM_BIN);
       const whisperModel = process.env.WHISPER_MODEL || env.WHISPER_MODEL || '';
       const chatId = contextChatId(ctx);
       const groups = this.opts.registeredGroups();
@@ -4587,7 +4589,7 @@ export class TelegramChannel implements Channel {
           : 'Отвечает: Claude (Anthropic)',
         `Работает без перезапуска: ${formatUptimeRu(process.uptime())}`,
         `Сообщений сегодня: ${msgsToday >= 0 ? msgsToday : 'не удалось посчитать'}`,
-        `Голос: распознаёт ${whisperModel.split('/').pop() || 'по умолчанию'}, ` +
+        `Голос: распознаёт ${(gigaam && 'GigaAM') || whisperModel.split('/').pop() || 'по умолчанию'}, ` +
           `озвучивает ${ttsProvider()} (${ttsVoiceName()})`,
       );
       replySafely(ctx, lines.join('\n'));
