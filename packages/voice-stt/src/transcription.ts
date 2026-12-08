@@ -1,5 +1,5 @@
 /**
- * Channel-agnostic audio transcription via local whisper-cli.
+ * Channel-agnostic audio transcription via local GigaAM or whisper-cli.
  *
  * The source file is owned by the caller and is never removed here. Every
  * derived WAV/JSON artifact lives in a private per-call temporary directory
@@ -31,6 +31,7 @@ import {
   FFMPEG_FALLBACKS,
   folderAbsFromMediaPath,
   logger,
+  localGigaamBinary,
   readEnvFile,
   resolveBinary,
   updateMediaEntry,
@@ -40,6 +41,7 @@ import {
 const execFileAsync = promisify(execFile);
 
 const envVars = readEnvFile([
+  'SKOOBI_GIGAAM_BIN',
   'WHISPER_BIN',
   'WHISPER_MODEL',
   'WHISPER_LANG',
@@ -65,6 +67,7 @@ const AUTO_TIE_EPSILON = 0.02;
 export type AccuracyMode = 'max' | 'single';
 
 export interface LocalTranscriptionConfig {
+  gigaamBin?: string;
   whisperBin: string;
   whisperModel: string;
   whisperLang: string;
@@ -158,6 +161,7 @@ function normalizeLanguage(value: string | undefined): string {
 export function resolveLocalTranscriptionConfig(): LocalTranscriptionConfig {
   const accuracyMode = envValue('WHISPER_ACCURACY_MODE').toLowerCase();
   return {
+    gigaamBin: localGigaamBinary(envValue('SKOOBI_GIGAAM_BIN')),
     whisperBin:
       envValue('WHISPER_BIN') ||
       resolveBinary('whisper-cli', WHISPER_FALLBACKS),
@@ -1007,6 +1011,81 @@ function roundMetric(value: number | null, digits: number): number | null {
   return value === null ? null : Number(value.toFixed(digits));
 }
 
+function optionalMetric(value: unknown, min: number, max: number): boolean {
+  return (
+    value === null ||
+    (typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= min &&
+      value <= max)
+  );
+}
+
+async function runGigaam(
+  bin: string,
+  wav: string,
+  language: string,
+  execLocal: LocalExecFile,
+  timeout: number,
+  trace?: OperationTraceObserver,
+  control?: LocalTranscriptionControl,
+): Promise<TranscriptionPassEvidence | null> {
+  const span = startOperationTraceStage(trace, 'stt', {
+    passIndex: 1,
+    language: traceLanguage(language),
+  });
+  try {
+    const { stdout } = await execLocal(bin, ['--details', language, wav], {
+      timeout: controlledTimeout(timeout, control),
+      maxBuffer: CHILD_MAX_BUFFER_BYTES,
+      ...(control ? { signal: control.signal } : {}),
+    });
+    const result = JSON.parse(stdout);
+    if (result?.engine === 'unsupported') {
+      span.finish('skipped', { reason: 'unavailable' });
+      return null;
+    }
+    if (
+      !result ||
+      !['russian', 'multilingual'].includes(result.engine) ||
+      typeof result.text !== 'string' ||
+      Buffer.byteLength(result.text) > TRANSCRIPTION_TEXT_MAX_BYTES ||
+      !(
+        result.language === null ||
+        (typeof result.language === 'string' &&
+          /^[a-z]{2,3}$/u.test(result.language))
+      ) ||
+      !optionalMetric(result.languageProbability, 0, 1) ||
+      !optionalMetric(result.meanTokenLogProbability, -Infinity, 0)
+    ) {
+      throw new Error('Invalid local GigaAM result');
+    }
+    const text = result.text.trim() || null;
+    const { valid, invalidReason } = validateTranscript(text);
+    span.finish('succeeded', {
+      language: traceLanguage(result.language || language),
+    });
+    return {
+      index: 1,
+      requestedLanguage: language,
+      detectedLanguage: result.language,
+      languageProbability: result.languageProbability,
+      meanTokenLogProbability: result.meanTokenLogProbability,
+      text,
+      valid,
+      invalidReason,
+      outcome: 'completed',
+    };
+  } catch (error) {
+    span.finish('failed', {
+      reason: safeProcessFailure(error).timedOut
+        ? 'process_timeout'
+        : 'process_failure',
+    });
+    throw error;
+  }
+}
+
 async function transcribeUnserialized(
   audioPath: string,
   langOverride: string | undefined,
@@ -1016,7 +1095,9 @@ async function transcribeUnserialized(
   control?: LocalTranscriptionControl,
 ): Promise<LocalTranscriptionResult> {
   const processing = startOperationTraceStage(trace, 'stt_preprocess');
-  if (!config.whisperModel) {
+  const requestedLanguage = normalizeLanguage(langOverride || config.whisperLang || 'auto');
+  const gigaam = ['auto', 'ru', 'kk', 'en', 'ky', 'uz'].includes(requestedLanguage) ? config.gigaamBin : undefined;
+  if (!config.whisperModel && !gigaam) {
     processing.finish('skipped', { reason: 'unavailable' });
     logger.error(
       { failureCode: 'missing_local_model' },
@@ -1032,7 +1113,7 @@ async function transcribeUnserialized(
   const startedAt = performance.now();
   let privateTmpDir: string | null = null;
   let audioDuration: number | null = null;
-  let stage: 'temporary_directory' | 'ffmpeg' | 'whisper' =
+  let stage: 'temporary_directory' | 'ffmpeg' | 'gigaam' | 'whisper' =
     'temporary_directory';
   let passCount = 0;
   let retryReason: RetryReason | null = null;
@@ -1077,35 +1158,91 @@ async function transcribeUnserialized(
       throw err;
     }
     audioDuration = await wavDurationSeconds(wavPath);
-    const initialPrompt = await readInitialPrompt(config);
     processing.finish('succeeded', {
       ...(audioDuration !== null
         ? { audioDurationMs: Math.round(audioDuration * 1000) }
         : {}),
     });
-    const requestedLanguage = normalizeLanguage(
-      langOverride || config.whisperLang || 'auto',
-    );
     const candidates: WhisperCandidate[] = [];
 
-    stage = 'whisper';
-    candidates.push(
-      await runWhisperPass(
-        config,
-        execLocal,
-        wavPath,
-        privateTmpDir,
-        requestedLanguage,
-        ++passCount,
-        initialPrompt,
-        trace,
-        undefined,
-        control,
-        (pass) => passes.push(pass),
-      ),
-    );
+    let fast: TranscriptionPassEvidence | null = null;
+    if (gigaam) {
+      stage = 'gigaam';
+      try {
+        fast = await runGigaam(
+          gigaam,
+          wavPath,
+          requestedLanguage,
+          execLocal,
+          config.whisperTimeoutMs,
+          trace,
+          control,
+        );
+      } catch (error) {
+        if (
+          !config.whisperModel ||
+          control?.signal.aborted ||
+          (control && control.deadlineAtMs <= Date.now())
+        )
+          throw error;
+        logger.warn(
+          { via: 'local-gigaam', ...safeProcessFailure(error) },
+          'Using configured fallback for transcription',
+        );
+      }
+    }
+    // Preserve the existing second opinion for corrections involving dates or negation.
+    if (
+      fast &&
+      config.whisperModel &&
+      requestedLanguage === 'auto' &&
+      config.accuracyMode === 'max' &&
+      (hasSensitiveRussianCorrection(fast.text) ||
+        hasSuspectCaptionTail(fast.text))
+    )
+      fast = null;
 
-    if (requestedLanguage === 'auto' && config.accuracyMode === 'max') {
+    let initialPrompt = '';
+    if (fast) {
+      passCount = 1;
+      passes.push(fast);
+      candidates.push({
+        requestedLanguage,
+        detectedLanguage: fast.detectedLanguage,
+        languageProbability: fast.languageProbability,
+        meanTokenLogProbability: fast.meanTokenLogProbability,
+        transcript: fast.text,
+        valid: fast.valid,
+        invalidReason: fast.invalidReason,
+      });
+    } else {
+      if (!config.whisperModel) {
+        return failedTranscription({
+          stage: 'configuration',
+          code: 'missing_model',
+          retryable: false,
+        });
+      }
+      stage = 'whisper';
+      initialPrompt = await readInitialPrompt(config);
+      candidates.push(
+        await runWhisperPass(
+          config,
+          execLocal,
+          wavPath,
+          privateTmpDir,
+          requestedLanguage,
+          ++passCount,
+          initialPrompt,
+          trace,
+          undefined,
+          control,
+          (pass) => passes.push(pass),
+        ),
+      );
+    }
+
+    if (!fast && requestedLanguage === 'auto' && config.accuracyMode === 'max') {
       retryReason = retryReasonForAutoCandidate(candidates[0], config);
       if (retryReason) {
         const semanticCheck = retryReason === 'sensitive_correction';
@@ -1159,13 +1296,13 @@ async function transcribeUnserialized(
         : null;
     logger.info(
       {
-        via: 'local-whisper',
+        via: fast ? 'local-gigaam' : 'local-whisper',
         selectedLanguage:
           selected?.detectedLanguage || selected?.requestedLanguage || null,
         passCount,
         retryReason,
         invalidReason,
-        model: basename(config.whisperModel),
+        model: fast ? 'GigaAM' : basename(config.whisperModel),
         audioDurationSeconds: roundMetric(audioDuration, 3),
         processingDurationMs: roundMetric(processingDurationMs, 1),
         realtimeFactor: roundMetric(realtimeFactor, 3),
@@ -1221,7 +1358,7 @@ async function transcribeUnserialized(
       stage === 'ffmpeg' ? childStderrSnippet(err) : undefined;
     logger.error(
       {
-        via: 'local-whisper',
+        via: stage === 'gigaam' ? 'local-gigaam' : 'local',
         stage,
         ...safeProcessFailure(err),
         ...(stderrSnippet ? { stderrSnippet } : {}),

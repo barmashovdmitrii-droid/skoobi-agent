@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+
+/** Use only the configured executable or the versioned user installation. */
+export function localGigaamBinary(override?: string): string | undefined {
+  const path = override || join(homedir(), '.local', 'share', 'skoobi', 'voice', 'gigaam-v1',
+    process.platform === 'win32' ? 'skoobi-gigaam.exe' : 'skoobi-gigaam');
+  return isAbsolute(path) && existsSync(path) ? path : undefined;
+}
 
 /**
  * Resolve an executable without assuming Apple Silicon Homebrew paths.

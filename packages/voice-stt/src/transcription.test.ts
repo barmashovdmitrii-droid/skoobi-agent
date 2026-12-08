@@ -29,6 +29,7 @@ vi.mock('@skoobi/shared', () => ({
   folderAbsFromMediaPath: () => null,
   logger: sharedMocks.logger,
   readEnvFile: () => ({}),
+  localGigaamBinary: (path?: string) => path || undefined,
   resolveBinary: sharedMocks.resolveBinary,
   updateMediaEntry: sharedMocks.updateMediaEntry,
   WHISPER_FALLBACKS: ['/opt/example/bin/whisper-cli'],
@@ -1631,5 +1632,70 @@ describe('typed local transcription evidence', () => {
     await expect(a).resolves.toBe('Result');
     expect(await c).toMatchObject({ status: 'success', text: 'Result' });
     expect(exec).toHaveBeenCalledTimes(4);
+  });
+});
+
+
+describe('local GigaAM', () => {
+  const bin = '/local/bin/skoobi-gigaam';
+  it('preserves measured evidence from one native pass without a Whisper model', async () => {
+    const cfg = config({ gigaamBin: bin, whisperModel: '' });
+    const calls: string[] = [];
+    const exec: LocalExecFile = async (exe, args) => {
+      calls.push(exe);
+      if (exe === cfg.ffmpegBin) await writeWav(args.at(-1)!);
+      else expect(args.slice(0, 2)).toEqual(['--details', 'auto']);
+      return {
+        stdout: JSON.stringify({
+          engine: 'russian',
+          text: 'Сколько будет 8 + 9?',
+          language: 'ru',
+          languageProbability: 0.99,
+          meanTokenLogProbability: -0.04,
+        }),
+        stderr: '',
+      };
+    };
+    const result = await createSerializedLocalTranscribers(
+      () => cfg,
+      exec,
+    ).detailed(await sourceFile());
+    expect(calls).toEqual([cfg.ffmpegBin, bin]);
+    expect(result.status).toBe('success');
+    expect(result.text).toBe('Сколько будет 8 + 9?');
+    expect(
+      parseLocalTranscriptionResult(result)?.passes[0].meanTokenLogProbability,
+    ).toBe(-0.04);
+  });
+
+  it('uses configured Whisper for unsupported languages or invalid native output', async () => {
+    for (const [language, output, invokesGigaam] of [
+      ['auto', '{"engine":"unsupported"}', true],
+      ['auto', '{', true],
+      ['de', '', false],
+    ] as const) {
+      const cfg = config({ gigaamBin: bin, accuracyMode: 'single' });
+      const calls: string[] = [];
+      const exec: LocalExecFile = async (exe, args) => {
+        calls.push(exe);
+        if (exe === cfg.ffmpegBin) await writeWav(args.at(-1)!);
+        if (exe === cfg.whisperBin)
+          await fs.writeFile(
+            args[args.indexOf('-of') + 1] + '.json',
+            JSON.stringify({ text: 'Ein Test.' }),
+          );
+        return { stdout: exe === bin ? output : '', stderr: '' };
+      };
+      const result = await createSerializedLocalTranscribers(
+        () => cfg,
+        exec,
+      ).detailed(await sourceFile(), language);
+      expect(calls).toEqual([
+        cfg.ffmpegBin,
+        ...(invokesGigaam ? [bin] : []),
+        cfg.whisperBin,
+      ]);
+      expect(result.text).toBe('Ein Test.');
+    }
   });
 });

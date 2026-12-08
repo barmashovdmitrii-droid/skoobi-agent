@@ -100,7 +100,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mod
 
 ## Голос и рабочий стол
 
-Для голосовых установите в Ubuntu `ffmpeg` и `python3-venv`. Для локального распознавания нужны Linux-версия `whisper-cli` и многоязычная модель. Укажите их абсолютные Linux-пути в `WHISPER_BIN` и `WHISPER_MODEL` в файле `.env` экземпляра. Для CPU установите `WHISPER_NO_GPU=true`.
+Для голосовых установите в Ubuntu `ffmpeg` и `python3`. Установщик Скуби загружает GigaAM при обычной установке с запуском службы. Для ранее установленной копии выполните `python3 scripts/install-gigaam.py` из каталога приложения в WSL. Загрузка занимает около 550 МиБ один раз, затем распознавание работает локально. Для озвучивания ответов дополнительно нужен `python3-venv`.
 
 Для озвучивания через Edge создайте отдельное окружение в Ubuntu.
 

@@ -58,7 +58,8 @@ export interface TranscriptionTechnicalError {
     | 'configuration'
     | 'temporary_directory'
     | 'ffmpeg'
-    | 'whisper';
+    | 'whisper'
+    | 'gigaam';
   code: TranscriptionErrorCode;
   /** Only timeout/resource/output-availability failures may retry the whole pipeline. */
   retryable: boolean;
@@ -420,6 +421,7 @@ export function parseLocalTranscriptionResult(
           'temporary_directory',
           'ffmpeg',
           'whisper',
+          'gigaam',
         ]) ||
         !oneOf(error.code, ERROR) ||
         typeof error.retryable !== 'boolean' ||

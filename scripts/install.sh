@@ -6,13 +6,14 @@ CANONICAL_REPO="https://github.com/barmashovdmitrii-droid/skoobi-agent.git"
 REF_DEFAULT="main"
 EXPECTED_COMMIT_DEFAULT=""
 APP_NAME="skoobi-agent"
-VERSION="2.7.1"
+VERSION="2.8.0"
 
 PREFIX="${SKOOBI_PREFIX:-$HOME/.skoobi}"
 INSTANCE="default"
 REPO="$CANONICAL_REPO"
 REF="$REF_DEFAULT"
 EXPECTED_COMMIT="$EXPECTED_COMMIT_DEFAULT"
+VOICE_INSTALL=auto
 NO_SERVICE=0
 NO_START=0
 YES=0
@@ -92,6 +93,8 @@ Options:
   --repo <url>           Must be the canonical public HTTPS repository
   --ref <branch/tag>     Git branch or tag (release assets are tag-pinned)
   --expected-commit <id> Require the resolved ref to match this 40-hex commit
+  --with-voice           Require verified local GigaAM models (about 550 MiB)
+  --without-voice        Skip the voice download
   --no-service           Do not create launchd/systemd service
   --no-start             Create service but do not start it
   --yes                  Non-interactive mode; pass required values via env
@@ -143,6 +146,8 @@ while [[ $# -gt 0 ]]; do
       [[ -n "$EXPECTED_COMMIT" ]] || die "--expected-commit requires a commit"
       shift 2
       ;;
+    --with-voice) VOICE_INSTALL=yes; shift ;;
+    --without-voice) VOICE_INSTALL=no; shift ;;
     --no-service) NO_SERVICE=1; shift ;;
     --no-start) NO_START=1; shift ;;
     --yes|-y) YES=1; shift ;;
@@ -1600,6 +1605,26 @@ build_staged_release() {
   BUILD_HOME=""
 }
 
+install_voice_if_supported() {
+  [[ "$VOICE_INSTALL" != no ]] || return 0
+  if [[ "$VOICE_INSTALL" == auto && ( "$NO_SERVICE" == 1 || "$NO_START" == 1 ) ]]; then
+    return 0
+  fi
+  if [[ "$DRY_RUN" == 1 ]]; then
+    log "[dry-run] install local GigaAM if FFmpeg and a supported CPU are available"
+    return 0
+  fi
+  local script="$STAGE_DIR/scripts/install-gigaam.py"
+  if [[ -f "$script" ]] && command -v ffmpeg >/dev/null && command -v python3 >/dev/null &&
+      python3 "$script" --supported >/dev/null 2>&1 && python3 "$script"; then
+    return 0
+  fi
+  if [[ "$VOICE_INSTALL" == yes ]]; then
+    die "Voice setup needs FFmpeg, Python 3.8+, a supported platform and access to the model downloads"
+  fi
+  log "To enable GigaAM later, install FFmpeg and run python3 scripts/install-gigaam.py from the Skoobi app directory."
+}
+
 switch_release() {
   if [[ "$DRY_RUN" == "1" ]]; then
     log "[dry-run] atomically switch the verified staged release into $APP_DIR"
@@ -2615,6 +2640,7 @@ main() {
   run mkdir -p "$APP_BASE" "$BACKUP_DIR"
   run chmod 700 "$PREFIX" "$APP_BASE" "$BACKUP_DIR"
   build_staged_release
+  install_voice_if_supported
   stop_existing_service
   switch_release
   if prepare_instance; then

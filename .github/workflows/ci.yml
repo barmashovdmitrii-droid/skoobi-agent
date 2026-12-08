@@ -35,6 +35,13 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
 
+      - name: Check native speech recognizer
+        if: matrix.node == 26
+        run: |
+          cargo fmt --check --manifest-path packages/voice-stt/gigaam/Cargo.toml
+          cargo check --locked --manifest-path packages/voice-stt/gigaam/Cargo.toml
+          python3 scripts/install-gigaam.py --supported
+
       - name: Install runtime test dependencies
         shell: bash
         run: |
