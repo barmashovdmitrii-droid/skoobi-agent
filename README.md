@@ -10,6 +10,8 @@ Version 2.5 recognizes confirmed short project names, shows the evidence for
 recalled decisions and handles edits to private Telegram messages. Review the
 [changelog](CHANGELOG.md) before upgrading.
 
+The signed Android ARM64 app supports on-device Russian dictation. [Download and set up the Android app](mobile/android/README.md)
+
 ## Quick start
 
 On **Windows 11 x64**, the PowerShell installer prepares Ubuntu 24.04,
