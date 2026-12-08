@@ -18,18 +18,18 @@ If you already use WSL, run `wsl --version` and `wsl --list --verbose`. The inst
 
 ## 2. Download and run the installer
 
-PowerShell downloads the Windows installer from release v2.7.1, verifies its SHA-256 checksum and starts setup. Skoobi runs on Linux Node.js 26 LTS inside Ubuntu. New installations use `gpt-6.2-sol` with `xhigh` reasoning.
+PowerShell downloads the Windows installer from release v2.9.0, verifies its SHA-256 checksum and starts setup. Skoobi runs on Linux Node.js 26 LTS inside Ubuntu. New installations use `gpt-6.2-sol` with `xhigh` reasoning.
 
 **If you don’t have a Telegram bot token yet**, run the block only through `Unblock-File`. Then use the `Prepare` command below in place of the final line.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$release = 'https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.7.1'
+$release = 'https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.9.0'
 $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $archive = 'skoobi-windows-x64.zip'
 $zip = Join-Path $dir $archive
-$expected = '013029c8642ec0836443819ec2c5a4ca307da37212193f8e8e6dc05dc97d9d79'
+$expected = '1dcb034a058b83b2f6f0d0d863b630298452467929c26093640318fae98937ba'
 Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive" -OutFile $zip
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
     throw 'Windows installer SHA-256 mismatch'
@@ -40,7 +40,7 @@ Unblock-File -LiteralPath .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
 
-For a manual download, choose `skoobi-windows-x64.zip` and the accompanying `.sha256` file. After verifying the archive, extract it, open PowerShell in the directory containing `install.ps1` and run the final two lines of the block. [Release v2.7.1](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/tag/v2.7.1)
+For a manual download, choose `skoobi-windows-x64.zip` and the accompanying `.sha256` file. After verifying the archive, extract it, open PowerShell in the directory containing `install.ps1` and run the final two lines of the block. [Release v2.9.0](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/tag/v2.9.0)
 
 **Using an existing Ubuntu installation.** To reuse an Ubuntu 24.04 distribution running under WSL 2, append `-Distribution Ubuntu-24.04` to the installer command. To select a specific Linux account, also pass `-LinuxUser yourname`. Use the registered distribution name and a regular Linux user. Pass the same options on later runs so the installer finds that instance again.
 
