@@ -121,7 +121,8 @@ def main():
         return
     asset, binary_hash, url, wheel_hash, member, library, library_hash = spec
     program = "skoobi-gigaam.exe" if system == "Windows" else "skoobi-gigaam"
-    specs = [*ASSETS, (program, RELEASE + "skoobi-gigaam-" + asset, binary_hash), ("runtime.whl", url, wheel_hash)]
+    specs = [*ASSETS, ("THIRD-PARTY-NOTICES.txt", RELEASE + "THIRD-PARTY-NOTICES.txt", "dcf9301eb4126805686d43e71c020f7f3130cb4ae7545598f761f1a854a9f78c"),
+             (program, RELEASE + "skoobi-gigaam-" + asset, binary_hash), ("runtime.whl", url, wheel_hash)]
     members = {**MEMBERS, "runtime.whl": {
         "onnxruntime/capi/" + member: library, "onnxruntime/LICENSE": "LICENSE-ort",
         "onnxruntime/ThirdPartyNotices.txt": "NOTICE-ort"}}
