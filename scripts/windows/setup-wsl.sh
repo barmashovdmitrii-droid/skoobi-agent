@@ -62,7 +62,7 @@ if [[ -n "$installed" ]]; then
   fi
 fi
 
-packages=(ca-certificates curl git sqlite3 ripgrep bubblewrap socat build-essential python3 xz-utils dbus-user-session)
+packages=(ca-certificates curl git sqlite3 ripgrep bubblewrap socat build-essential python3 ffmpeg xz-utils dbus-user-session)
 missing=()
 for package in "${packages[@]}"; do
   if [[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)" != installed ]]; then

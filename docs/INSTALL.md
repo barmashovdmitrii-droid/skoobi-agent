@@ -31,7 +31,7 @@ Install Node.js 26 LTS and Homebrew, then run the commands below. [Download Node
 
 ```bash
 xcode-select -p >/dev/null 2>&1 || xcode-select --install
-brew install git sqlite ripgrep
+brew install git sqlite ripgrep ffmpeg python
 
 mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
@@ -49,7 +49,7 @@ user session:
 sudo apt-get update
 sudo apt-get install -y \
   ca-certificates curl git sqlite3 ripgrep bubblewrap socat \
-  build-essential python3
+  build-essential python3 ffmpeg
 
 (
   set -eu
