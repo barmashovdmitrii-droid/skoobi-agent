@@ -127,7 +127,7 @@ directly in a shell command.
 Download both assets from the tagged release:
 
 ```bash
-VERSION=v2.7.1
+VERSION=v2.9.0
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh"
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh.sha256"
 ```
@@ -573,7 +573,7 @@ For an existing installation, run `python3 scripts/install-gigaam.py` in the app
 
 ## Local spoken replies
 
-New installations use the Russian Silero voice Oksana for Telegram voice replies on macOS and Linux with Intel x86-64 or ARM64 CPUs, including Ubuntu on Windows 11 with WSL 2. Install Python 3 and FFmpeg alongside the other system requirements. During installation Skoobi downloads the 92 MB model, a CPU runtime and Russian pronunciation dictionaries. Once installed, speech synthesis works offline.
+New installations use the Russian Silero voice Oksana for Telegram voice replies on macOS 12 or later and glibc-based Linux with x86-64 or ARM64 CPUs, including Ubuntu on Windows 11 with WSL 2. Install Python 3 and FFmpeg alongside the other system requirements. During installation Skoobi downloads the 92 MB model, a CPU runtime and Russian pronunciation dictionaries. Once installed, speech synthesis works offline.
 
 To add Oksana to an existing installation, run these commands in its application directory.
 
