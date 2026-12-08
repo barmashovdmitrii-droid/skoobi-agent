@@ -54,7 +54,9 @@ describe('голос edge-tts: проверка и установка', () => {
     expect(lines.length).toBeGreaterThan(5);
     expect(lines.filter((line) => !/^[A-Za-z0-9_.-]+==[0-9][\w.]*$/.test(line))).toEqual([]);
     expect(lines).toContain('edge-tts==7.2.8');
-    expect(lines).toContain('aiohttp==3.13.5');
+    expect(lines).toContain('aiohttp==3.14.5');
+    expect(lines).toContain('multidict==6.9.1');
+    expect(lines).toContain('certifi==2026.11.20');
   });
 
   it('установщик venv не берёт Python старше 3.10', () => {
