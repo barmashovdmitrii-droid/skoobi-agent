@@ -12,23 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  sample:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Synthesize a Russian question
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq espeak-ng sox
-          espeak-ng -v ru -s 145 -w question.wav 'Сколько будет восемь плюс девять?'
-          sox question.wav -r 16000 -c 1 -b 16 voice.wav
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: synthetic-russian-question
-          path: voice.wav
-          retention-days: 1
-
   recognize:
-    needs: sample
     strategy:
       fail-fast: false
       matrix:
@@ -39,25 +23,27 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: synthetic-russian-question
-      - name: Install the released binary and transcribe speech
+      - name: Install the released binary and recognize the GigaAM project sample
         shell: python
         run: |
-          import json, os, re, subprocess, sys
+          import hashlib, json, os, subprocess, sys
           from pathlib import Path
+          from urllib.request import urlopen
           target = Path(os.environ["RUNNER_TEMP"]) / "speech-bundle"
           installer = [sys.executable, "scripts/install-gigaam.py", "--target", str(target)]
           subprocess.run(installer, check=True)
           subprocess.run(installer + ["--check"], check=True)
+          url = "https://cdn.chatwm.opensmodel.sberdevices.ru/GigaAM/example.wav"
+          with urlopen(url, timeout=60) as response:
+              data = response.read(400_000)
+          assert hashlib.sha256(data).hexdigest() == "d8aaaa18a5098d7c6de0595ae7ac1e64cacd0d4022af3595213bdaf23be77e69"
+          recording = target.parent / "reference.wav"
+          recording.write_bytes(data)
           binary = target / ("skoobi-gigaam.exe" if os.name == "nt" else "skoobi-gigaam")
-          raw = subprocess.check_output([binary, "--details", "ru", "voice.wav"], timeout=60)
+          raw = subprocess.check_output([binary, "--details", "auto", recording], timeout=60)
           result = json.loads(raw)
-          # eSpeak pronunciation varies from human speech. The two numbers keep
-          # this check specific to the supplied question on both CTC spellings.
-          words = result["text"].lower()
           print(ascii(result))
           assert result["engine"] == "russian"
-          assert re.search(r"(?:восемь|8).*?(?:девять|9)", words)
+          words = result["text"].lower()
+          assert "похвал" in words and "лукоморья" in words
 
