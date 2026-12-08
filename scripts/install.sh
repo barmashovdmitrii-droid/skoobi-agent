@@ -6,7 +6,7 @@ CANONICAL_REPO="https://github.com/barmashovdmitrii-droid/skoobi-agent.git"
 REF_DEFAULT="main"
 EXPECTED_COMMIT_DEFAULT=""
 APP_NAME="skoobi-agent"
-VERSION="2.8.0"
+VERSION="2.9.0"
 
 PREFIX="${SKOOBI_PREFIX:-$HOME/.skoobi}"
 INSTANCE="default"
@@ -93,8 +93,8 @@ Options:
   --repo <url>           Must be the canonical public HTTPS repository
   --ref <branch/tag>     Git branch or tag (release assets are tag-pinned)
   --expected-commit <id> Require the resolved ref to match this 40-hex commit
-  --with-voice           Require verified local GigaAM models (about 550 MiB)
-  --without-voice        Skip the voice download
+  --with-voice           Also require local GigaAM recognition for staged or headless installs
+  --without-voice        Skip voice downloads and use system speech for a new instance
   --no-service           Do not create launchd/systemd service
   --no-start             Create service but do not start it
   --yes                  Non-interactive mode; pass required values via env
@@ -1880,6 +1880,9 @@ prepare_instance() {
 }
 
 configure_env() {
+  if [[ "$ENV_CREATED_BY_INSTALL" == 1 && "$VOICE_INSTALL" == no ]] && [[ "$(env_value_for_key TTS_PROVIDER)" == silero ]]; then
+    set_env_key TTS_PROVIDER local
+  fi
   local assistant="${SKOOBI_ASSISTANT_NAME:-}"
   if [[ -z "$assistant" && "$YES" == "0" ]]; then
     require_interactive_terminal
@@ -2641,6 +2644,10 @@ main() {
   run chmod 700 "$PREFIX" "$APP_BASE" "$BACKUP_DIR"
   build_staged_release
   install_voice_if_supported
+  if [[ "$VOICE_INSTALL" != no && "$DRY_RUN" == 0 && -f "$STAGE_DIR/scripts/install-oksana.py" ]]; then
+    python3 "$STAGE_DIR/scripts/install-oksana.py" --instance-env "$ENV_FILE" ||
+      die "Local Oksana installation failed. Fix the reported error and retry, or pass --without-voice."
+  fi
   stop_existing_service
   switch_release
   if prepare_instance; then

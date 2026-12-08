@@ -104,15 +104,16 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mod
 
 ## Voice messages and the Windows desktop
 
-For voice messages, install `ffmpeg` and `python3` in Ubuntu. The standard service installation downloads GigaAM. For an existing installation, run `python3 scripts/install-gigaam.py` in the app directory inside WSL. The one-time download is about 550 MiB. Speech recognition runs locally. Voice replies also require `python3-venv`.
+Install `ffmpeg` and `python3` in Ubuntu. The standard installation downloads Oksana, the local Russian voice used for spoken Telegram replies. The 92 MB model, CPU runtime and pronunciation dictionaries are downloaded once. Synthesis then runs entirely inside WSL. For incoming voice messages the standard service installation also downloads GigaAM (about 550 MiB).
 
-For spoken replies using Edge, create a separate Python environment in Ubuntu.
+To add Oksana to an existing installation, run these commands in Ubuntu.
 
 ```bash
-bash "$HOME/.skoobi/app/skoobi-agent/scripts/setup-edge-tts.sh" \
-  --venv "$HOME/.local/share/skoobi-windows/edge-tts"
+cd "$HOME/.skoobi/app/skoobi-agent"
+python3 scripts/install-oksana.py
+python3 scripts/install-oksana.py --check
 ```
 
-In the instance’s `.env`, set `TTS_PROVIDER=edge` and use the `EDGE_TTS_BIN` and `EDGE_TTS_SCRIPT` values printed by the setup script. To choose a voice, set `voice.edgeVoice` in the instance’s `config/instance.json`, preserving the other keys. One Russian voice is `ru-RU-DmitryNeural`. Edge sends the text to Microsoft’s speech service for synthesis. Run `skoobi restart`, send a short voice message to test transcription, then ask for a spoken reply to test synthesis.
+Set `TTS_PROVIDER=silero` in the instance’s `.env`, run `skoobi restart` and ask Skoobi for a voice reply in Telegram. To add local transcription to an existing instance, run `python3 scripts/install-gigaam.py` from the same directory.
 
 Windows screenshots, mouse clicks and keyboard input were tested in a separate prototype. The public installer uses Skoobi’s standard sandbox.

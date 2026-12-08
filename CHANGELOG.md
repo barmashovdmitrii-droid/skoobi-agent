@@ -2,6 +2,11 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
+## 2.9.0
+
+- New installations use the local Russian Silero voice Oksana for spoken replies. The installer downloads the model, Russian stress dictionary and CPU runtime once. Message text stays on the host during synthesis.
+- The voice installer verifies the downloads and synthesizes a test recording before activation. Existing installations keep their explicitly configured voice provider.
+
 ## 2.8.0
 
 - Telegram and WhatsApp can transcribe voice messages locally with GigaAM v3 for Russian and GigaAM Multilingual for Kazakh and mixed speech. Existing installations can add the models with `python3 scripts/install-gigaam.py`. Configured Whisper remains available for other languages.

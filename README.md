@@ -6,6 +6,10 @@ state on your computer, runs owner tools inside an isolated sandbox, and uses an
 authenticated Codex CLI. New installations use GPT-6.2 Sol (`gpt-6.2-sol`)
 with `xhigh` reasoning by default.
 
+When you ask for a spoken reply in Telegram, new installations use Oksana, a
+Russian voice that runs on your computer. The installer downloads the model and
+its CPU runtime once. [Local voice setup](docs/INSTALL.md#local-spoken-replies)
+
 Version 2.5 recognizes confirmed short project names, shows the evidence for
 recalled decisions and handles edits to private Telegram messages. Review the
 [changelog](CHANGELOG.md) before upgrading.

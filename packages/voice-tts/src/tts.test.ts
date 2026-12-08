@@ -203,6 +203,11 @@ describe('Edge TTS helpers', () => {
     expect(ttsFallbackProvider('azure')).toBeNull();
   });
 
+  it('keeps Oksana local even when an old profile includes its name as an Edge alias', () => {
+    setInstanceProfileForTests({ voice: { edgeProviderAliases: ['silero'] } });
+    expect(ttsFallbackProvider('SILERO')).toBeNull();
+  });
+
   it('uses the Microsoft Edge voice config with the neutral default voice', () => {
     expect(EDGE_VOICE_ATTEMPTS).toBe(2);
     expect(edgeVoiceName()).toBe(NEUTRAL_VOICE);

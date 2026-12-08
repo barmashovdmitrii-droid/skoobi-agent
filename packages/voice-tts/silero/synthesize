@@ -1,0 +1,4 @@
+#!/bin/sh
+# Resolve the sibling interpreter so both macOS and Linux can run the same installed bundle.
+bundle_dir=$(dirname "$0")
+exec "$bundle_dir/venv/bin/python" -I -B -W ignore::SyntaxWarning "$bundle_dir/synthesize.py" "$@"
