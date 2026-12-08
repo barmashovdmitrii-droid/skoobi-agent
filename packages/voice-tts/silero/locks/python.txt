@@ -1,5 +1,7 @@
 # CPU PyTorch, NumPy and SoundFile are provided by the platform lock.
-dawg2==0.13.4.1 \
+# On ARM Linux pymorphy3 reads the same dictionaries with its pure-Python
+# dawg2-python backend. Upstream publishes the native extension for x86 Linux and macOS.
+dawg2==0.13.4.1 ; sys_platform != "linux" or (platform_machine != "aarch64" and platform_machine != "arm64") \
     --hash=sha256:295d9d889a4296be0a5f0d5509034353fafd9f2fe13536cbf50cca25caa3b724 \
     --hash=sha256:3e45ac4cfb82ffa81cdaf0e9d65adb61dd95d6f42075887dcf7c54d77db64ccd \
     --hash=sha256:6f43182f899ea4bf6df07ef36c7bea0b7258ee380cc00ca21b8c2b22439e6a02 \
