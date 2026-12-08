@@ -1671,6 +1671,10 @@ describe('local GigaAM', () => {
   it('uses configured Whisper for unsupported languages or invalid native output', async () => {
     for (const [language, output, invokesGigaam] of [
       ['auto', '{"engine":"unsupported"}', true],
+      ['auto', JSON.stringify({
+        engine: 'multilingual', text: 'хэллоу', language: 'en',
+        languageProbability: 0.99, meanTokenLogProbability: -0.1,
+      }), true],
       ['auto', '{', true],
       ['de', '', false],
     ] as const) {

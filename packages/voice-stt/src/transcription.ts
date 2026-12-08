@@ -1191,6 +1191,17 @@ async function transcribeUnserialized(
         );
       }
     }
+    if (
+      fast?.text &&
+      config.whisperModel &&
+      (requestedLanguage === 'en' ||
+        (fast.detectedLanguage === 'en' && (fast.languageProbability ?? 0) >= 0.8)) &&
+      /\p{Script=Cyrillic}/u.test(fast.text) &&
+      !/[a-z]/iu.test(fast.text)
+    ) {
+      // Some English clips decode as a phonetic Cyrillic spelling.
+      fast = null;
+    }
     // Preserve the existing second opinion for corrections involving dates or negation.
     if (
       fast &&
