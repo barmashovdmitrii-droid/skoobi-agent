@@ -6,8 +6,8 @@ All notable public changes to Skoobi Agent are documented here.
 
 - Update the ZIP reader and WhatsApp WebSocket dependency, and the process
   launcher used by the agent runner on Windows.
-- Use the fixed Zod 4 validator for sandbox settings and refresh the CA
-  certificate bundle used by optional Edge voice synthesis.
+- Use the fixed Zod 4 validator for sandbox settings. Update aiohttp,
+  multidict and the CA certificate bundle used by optional Edge voice synthesis.
 - Existing Edge voice installations can apply the new certificate bundle
   by running `bash scripts/setup-edge-tts.sh --replace` from the upgraded
   checkout. The script saves the previous environment for rollback.
