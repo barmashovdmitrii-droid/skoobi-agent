@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# station: adb to the Rokid Station that this Skoobi runs on, through the
+# station's own adbd on 127.0.0.1:5555. Reconnects on its own after an adb
+# server restart.
+#
+# Skoobi runs in the Android app com.skoobi.phone. A reboot takes it offline
+# until the station is up again, and removing, clearing or stopping that app
+# stops Skoobi itself. Those pass only with STATION_CONFIRM=1.
+set -u
+S=127.0.0.1:5555
+
+confirm() {
+  if [[ "${STATION_CONFIRM:-}" != "1" ]]; then
+    echo "station: $1" >&2
+    echo "station: run it only on the owner's explicit request: STATION_CONFIRM=1 station $ARGS" >&2
+    exit 2
+  fi
+}
+ARGS="$*"
+case "${1:-}" in
+  reboot|reboot-bootloader|usb|tcpip|root|unroot|remount|disable-verity|enable-verity|sideload|kill-server)
+    confirm "'$1' restarts the station or cuts adb to it; Skoobi goes offline." ;;
+esac
+case "$ARGS" in
+  *com.skoobi.phone*)
+    case "$ARGS" in
+      *uninstall*|*clear*|*force-stop*|*kill*|*disable*|*suspend*|*appops*|*deviceidle*)
+        confirm "this touches com.skoobi.phone, the app Skoobi itself runs in." ;;
+    esac ;;
+esac
+
+if [[ "$(adb -s "$S" get-state 2>/dev/null)" != "device" ]]; then
+  adb connect "$S" >/dev/null 2>&1 || true
+  for _ in 1 2 3 4 5; do
+    [[ "$(adb -s "$S" get-state 2>/dev/null)" == "device" ]] && break
+    sleep 1
+  done
+fi
+exec adb -s "$S" "$@"

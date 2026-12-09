@@ -14,7 +14,7 @@ Version 2.5 recognizes confirmed short project names, shows the evidence for
 recalled decisions and handles edits to private Telegram messages. Review the
 [changelog](CHANGELOG.md) before upgrading.
 
-Skoobi Phone runs your Telegram bot on an Android 8+ ARM64 phone. It transcribes Russian voice messages with GigaAM and speaks replies with Oksana after a one-time model download. If you have 0.7.11, install the APK as an update to keep your settings and chat history. [Download Skoobi Phone 0.7.12](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.9.0/skoobi-phone-0.7.12-release.apk)
+Skoobi Phone runs your Telegram bot on an Android 8+ ARM64 phone. It transcribes Russian voice messages with GigaAM and speaks replies with Oksana after a one-time model download. Install the signed APK over an existing Skoobi Phone installation to keep your settings and chat history. [Download Skoobi Phone 0.7.15](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/android-v0.7.15/skoobi-phone-0.7.15-release.apk) · [Source and build instructions](phone-app/README.md)
 
 The standalone Rust Android client lets you dictate a question to your configured model and keep notes on your phone. [Download and set up the Rust client](mobile/android/README.md)
 
