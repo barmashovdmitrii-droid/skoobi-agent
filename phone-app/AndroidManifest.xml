@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Skoobi inside an Android app. The app keeps Ubuntu (through proot) in its own
+  files folder, installs Skoobi there and keeps it running with a foreground
+  service: no adb, no root, no computer next to it. A prototype of Skoobi for
+  phones, tested on Rokid Station.
+
+  Since Android 10 an app may not start programs from its files folder, only
+  from its native library folder. So proot and its loader ship as lib*.so files
+  (extractNativeLibs), and the loader maps each Ubuntu program into memory
+  instead of starting it, which Android allows.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.skoobi.phone">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- "phone wake": Skoobi turns the screen on before it uses the phone. -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <!--
+      The owner's files, photos and contacts, each only once the owner allows
+      it in the app's card "Файлы, фото и контакты" (see PhoneData). Files and
+      photos: "all files access" since Android 11, the storage permission
+      before it. Contacts are only read.
+    -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!--
+      The Skoobi Starter app on Rokid Station (see SkoobiService.askStarter),
+      every app with an icon on the home screen, so "phone open" can start
+      them by name.
+    -->
+    <queries>
+        <package android:name="com.skoobi.rokid.starter" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.TURN_SCREEN_ON_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.TURN_SCREEN_ON_SETTINGS" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="Skoobi"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
+        android:extractNativeLibs="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Starts the service after boot and on com.skoobi.phone.CHECK ("check
+          now"). Rokid firmware drops BOOT_COMPLETED for apps missing from its
+          allowlist; MEDIA_MOUNTED still comes at every boot.
+        -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.skoobi.phone.CHECK" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_MOUNTED" />
+                <data android:scheme="file" />
+            </intent-filter>
+        </receiver>
+
+        <!--
+          Start, stop and restart from outside the app, for the owner's tools: only a
+          sender holding DUMP (adb shell, the system) may use it, not other apps.
+          LAB and GOOGLE_IMPORT work in a build that can be debugged only (see
+          ControlReceiver).
+        -->
+        <receiver
+            android:name=".ControlReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.skoobi.phone.START" />
+                <action android:name="com.skoobi.phone.STOP" />
+                <action android:name="com.skoobi.phone.RESTART" />
+                <action android:name="com.skoobi.phone.LAB" />
+                <action android:name="com.skoobi.phone.GOOGLE_IMPORT" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".SkoobiService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs the owner's personal AI assistant (a Linux server program) on the device itself" />
+        </service>
+
+        <!--
+          Skoobi's control of the phone (see ControlService). Off until the
+          owner switches it on in Android's accessibility settings; only the
+          system may bind it.
+        -->
+        <service
+            android:name=".ControlService"
+            android:label="@string/control_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/control_service" />
+        </service>
+
+        <service
+            android:name=".WatchdogJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+    </application>
+</manifest>

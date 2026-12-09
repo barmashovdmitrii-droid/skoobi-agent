@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""phone: lets Skoobi use the Android phone it lives in.
+
+Skoobi runs in the Ubuntu of the Skoobi app; the app itself carries the
+commands out (ControlServer and ControlService there), and only while the
+owner keeps "Управление телефоном" switched on. "phone contacts" and "phone
+photos" read the owner's contacts and photos instead, each once the owner
+allowed it in the card "Файлы, фото и контакты". This program passes its
+arguments to the app over a local socket and prints the answer; "phone help"
+lists the commands. A picture of the screen comes back as bytes and is saved
+here, since the app does not write into Skoobi's folders.
+
+PHONE_CONFIRM=1 lets input through to windows that grant permissions or
+install apps, to password fields and to the Skoobi app itself: only on the
+owner's explicit request.
+"""
+import base64
+import json
+import os
+import socket
+import sys
+import time
+
+SOCKET = "\0com.skoobi.phone.control"
+
+
+def main():
+    argv = sys.argv[1:]
+    request = {"argv": argv, "confirm": os.environ.get("PHONE_CONFIRM") == "1"}
+    try:
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.settimeout(90)
+        connection.connect(SOCKET)
+        connection.sendall((json.dumps(request) + "\n").encode())
+        chunks = []
+        while True:
+            chunk = connection.recv(1 << 16)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        reply = json.loads(b"".join(chunks))
+    except (OSError, ValueError) as error:
+        print(f"phone: the Skoobi app did not answer ({error})", file=sys.stderr)
+        return 5
+    code = int(reply.get("code", 1))
+    out = reply.get("out", "")
+    if reply.get("file"):
+        # phone shot [FILE]: the first argument after "shot" that is not an option.
+        names = [a for a in argv[1:] if not a.startswith("-")]
+        ending = ".png" if "--png" in argv else ".jpg"
+        path = names[0] if names else time.strftime("phone-%Y%m%d-%H%M%S") + ending
+        path = os.path.abspath(os.path.expanduser(path))
+        try:
+            with open(path, "wb") as picture:
+                picture.write(base64.b64decode(reply["file"]))
+        except OSError as error:
+            print(f"phone: the picture was not saved: {error}", file=sys.stderr)
+            return 1
+        out = f"saved {path} ({out.strip()})\n"
+    stream = sys.stdout if code == 0 else sys.stderr
+    stream.write(out)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

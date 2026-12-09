@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown by Android in its accessibility settings, next to the switch. -->
+    <string name="control_label">Skoobi: управление телефоном</string>
+    <string name="control_summary">Скуби сам пользуется этим телефоном по вашей просьбе</string>
+    <string name="control_description">Пока служба включена, Скуби может видеть, что на экране, нажимать, листать, вводить текст и открывать приложения — так он выполняет ваши просьбы из Telegram. Включайте только на своём устройстве. Выключить можно здесь в любой момент.</string>
+</resources>
