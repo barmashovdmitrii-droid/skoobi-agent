@@ -54,7 +54,7 @@
     "@skoobi/voice-stt": "*",
     "@skoobi/voice-tts": "*",
     "grammy": "^1.39.3",
-    "mammoth": "^1.12.0",
+    "mammoth": "^1.13.1",
     "pdf-parse": "^2.4.5",
     "read-excel-file": "^9.0.9",
     "@skoobi/core": "*"
