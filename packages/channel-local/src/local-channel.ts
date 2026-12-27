@@ -108,6 +108,12 @@ export class LocalChannel implements Channel {
       this.options.transcript.setTurn(question.id, 'running');
       this.activityChanged();
     },
+    paused: (jid, error) => {
+      const question = this.ownsJid(jid) && this.options.transcript.openTurn();
+      if (!question) return;
+      this.options.transcript.setTurn(question.id, 'queued', error);
+      this.activityChanged();
+    },
     ended: (jid, end) => {
       if (this.ownsJid(jid)) this.turnEnded(end);
     },

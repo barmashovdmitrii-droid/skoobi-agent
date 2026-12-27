@@ -331,6 +331,11 @@ describe('local chat turns', () => {
     expect(turnControl.retry).toHaveBeenCalledWith(JID);
     channel.turns.started(JID);
     expect((await turns())[0]).toEqual({ id: first, state: 'running' });
+    // The same is shown while the run itself waits for the provider.
+    channel.turns.paused(JID, 'unavailable');
+    expect((await turns())[0]).toEqual({ id: first, state: 'queued', error: 'unavailable' });
+    channel.turns.started(JID);
+    expect((await turns())[0]).toEqual({ id: first, state: 'running' });
   });
 
   it('stops the running question through the engine and a waiting one at once', async () => {
