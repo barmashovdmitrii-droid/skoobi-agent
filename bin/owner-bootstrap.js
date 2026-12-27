@@ -8,6 +8,12 @@ import Database from 'better-sqlite3';
 const MAX_ENV_BYTES = 1024 * 1024;
 const OWNER_FOLDER = 'telegram_main';
 const DEFAULT_BOT_ID = 'telegram_default';
+// The chat on this device registers itself (packages/shared/src/local-chat.ts).
+// It is not a Telegram owner and does not count as one.
+const LOCAL_BOT_ID = 'local';
+const LOCAL_OWNER_JID = 'tg:local:1';
+const DEFAULT_LOCAL_CHAT_PORT = 3120;
+const LOCAL_CHAT_TOKEN = /^[A-Za-z0-9_-]{43,128}$/;
 const TELEGRAM_USER_ID = /^[1-9][0-9]{0,19}$/;
 const TELEGRAM_CHAT_ID = /^-?[1-9][0-9]{0,19}$/;
 const TELEGRAM_BOT_TOKEN =
@@ -294,6 +300,12 @@ function parseOwnerArgument(value, botId) {
 }
 
 function assertManagedStatePaths(paths) {
+  assertManagedConfigPaths(paths);
+  assertSafeFile(paths.dbFile, 'Instance database');
+}
+
+/** The first start creates the database, and the local chat is set up before it. */
+function assertManagedConfigPaths(paths) {
   if (
     !path.isAbsolute(paths.prefix) ||
     paths.prefix.includes('\n') ||
@@ -316,7 +328,6 @@ function assertManagedStatePaths(paths) {
     'Instance groups',
   );
   assertSafeFile(paths.envFile, 'Instance .env');
-  assertSafeFile(paths.dbFile, 'Instance database');
 }
 
 function lstatIfPresent(file) {
@@ -974,10 +985,10 @@ function mainRows(database) {
     .prepare(
       `SELECT jid, folder, requires_trigger, runtime
        FROM registered_groups
-       WHERE is_main = 1
+       WHERE is_main = 1 AND jid <> ?
        ORDER BY jid`,
     )
-    .all();
+    .all(LOCAL_OWNER_JID);
 }
 
 function validateRegistrationState(database, jid) {
@@ -1176,6 +1187,11 @@ export function initializeTelegramOwner(paths, ownerArgument) {
     }
 
     const botId = safeBotId(env.content);
+    if (botId === LOCAL_BOT_ID) {
+      throw new Error(
+        "SKOOBI_TELEGRAM_BOT_ID 'local' is reserved for the chat on this device",
+      );
+    }
     const { userId, jid } = parseOwnerArgument(ownerArgument, botId);
     const ownerIds = parseIdList(env.content, 'OWNER_TELEGRAM_USER_IDS');
     const chatIds = parseIdList(
@@ -1284,6 +1300,63 @@ export function initializeTelegramOwner(paths, ownerArgument) {
   }
 }
 
+function localChatPort(value) {
+  const port = Number(value);
+  if (!/^\d{4,5}$/.test(value) || port < 1024 || port > 65535) {
+    throw new Error('Local chat port must be between 1024 and 65535');
+  }
+  return port;
+}
+
+function localChatSettings(content) {
+  const token = envValue(content, 'SKOOBI_LOCAL_CHAT_TOKEN');
+  const port = envValue(content, 'SKOOBI_LOCAL_CHAT_PORT');
+  return {
+    enabled: /^(1|true|yes|on)$/i.test(
+      envValue(content, 'SKOOBI_LOCAL_CHAT_ENABLED'),
+    ),
+    tokenConfigured: LOCAL_CHAT_TOKEN.test(token),
+    token,
+    port: port ? localChatPort(port) : DEFAULT_LOCAL_CHAT_PORT,
+  };
+}
+
+/** The result holds the chat key: callers must not print it. */
+export function readLocalChatSettings(paths) {
+  assertManagedConfigPaths(paths);
+  return localChatSettings(readSafeEnvFile(paths.envFile).content);
+}
+
+/** Turn the chat on this device on or off. An existing key is kept. */
+export function configureLocalChat(paths, { enabled, port }) {
+  assertPrivateDirectory(paths.prefix, 'Install prefix');
+  const lock = acquireOperationLock(paths);
+  try {
+    assertManagedConfigPaths(paths);
+    const env = readSafeEnvFile(paths.envFile);
+    let next = setEnvValue(
+      env.content,
+      'SKOOBI_LOCAL_CHAT_ENABLED',
+      enabled ? 'true' : 'false',
+    );
+    if (port !== undefined) {
+      next = setEnvValue(next, 'SKOOBI_LOCAL_CHAT_PORT', localChatPort(port));
+    }
+    if (enabled && !localChatSettings(next).tokenConfigured) {
+      next = setEnvValue(
+        next,
+        'SKOOBI_LOCAL_CHAT_TOKEN',
+        randomBytes(32).toString('base64url'),
+      );
+    }
+    const changed = next !== env.content;
+    if (changed) atomicReplaceEnv(paths.envFile, env, next);
+    return { changed, port: localChatSettings(next).port };
+  } finally {
+    releaseOperationLock(lock);
+  }
+}
+
 export function inspectTelegramOwner(paths) {
   assertManagedStatePaths(paths);
   const env = readSafeEnvFile(paths.envFile);
@@ -1317,6 +1390,7 @@ export function inspectTelegramOwner(paths) {
     isTrue('SKOOBI_SCHEDULED_TASKS_CODEX_PRIMARY') &&
     (envValue(env.content, 'SKOOBI_CODEX_OWNER_FULL_AGENT_MODE') || 'auto') ===
       'always';
+  const localChat = localChatSettings(env.content);
   const database = openDatabase(paths, true);
   try {
     const mains = mainRows(database);
@@ -1339,6 +1413,11 @@ export function inspectTelegramOwner(paths) {
       anthropicAuthConfigured,
       codexCommand,
       ownerCodexConfigured,
+      telegramTokenPresent: Boolean(
+        envValue(env.content, 'TELEGRAM_BOT_TOKEN'),
+      ),
+      localChatEnabled: localChat.enabled,
+      localChatConfigured: localChat.enabled && localChat.tokenConfigured,
     };
   } finally {
     database.close();

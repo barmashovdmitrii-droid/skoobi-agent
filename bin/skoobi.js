@@ -28,6 +28,7 @@ Commands:
   status      Show service and path status
   doctor      Check runtime, Telegram, owner, and provider readiness
   owner       Initialize the first Telegram owner
+  chat        Talk to Skoobi on this device, without Telegram
   logs        Print recent service logs
   start       Start the default instance service
   stop        Stop the default instance service
@@ -40,6 +41,12 @@ Commands:
 Owner setup:
   skoobi owner init <numeric-id-or-tg:chat-id>
   Send /chatid to the bot, copy the private chat ID, then run this command.
+
+Chat on this device:
+  skoobi chat enable [--port <port>]   Turn it on, then run: skoobi restart
+  skoobi chat                          Open the chat in this terminal
+  skoobi chat "<message>"              Send one message and wait for the answer
+  skoobi chat disable                  Turn it off; the history is kept
 
 Pinned update:
   skoobi update --ref refs/tags/<version> --expected-commit <40-hex>
@@ -267,14 +274,24 @@ async function doctor(paths) {
   try {
     const { inspectTelegramOwner } = await import('./owner-bootstrap.js');
     inspection = inspectTelegramOwner(paths);
-    console.log(
-      `telegram token: ${inspection.tokenConfigured ? 'ok' : 'problem'}`,
-    );
-    console.log(
-      `telegram owner: ${inspection.ownerConfigured ? 'ok' : 'problem'}`,
-    );
-    if (!inspection.tokenConfigured || !inspection.ownerConfigured) {
-      failures += 1;
+    if (inspection.localChatEnabled) {
+      if (!inspection.localChatConfigured) failures += 1;
+      console.log(
+        `local chat: ${inspection.localChatConfigured ? 'ok' : 'problem'}`,
+      );
+    }
+    if (inspection.localChatConfigured && !inspection.telegramTokenPresent) {
+      console.log('telegram: not configured (optional, local chat is enabled)');
+    } else {
+      console.log(
+        `telegram token: ${inspection.tokenConfigured ? 'ok' : 'problem'}`,
+      );
+      console.log(
+        `telegram owner: ${inspection.ownerConfigured ? 'ok' : 'problem'}`,
+      );
+      if (!inspection.tokenConfigured || !inspection.ownerConfigured) {
+        failures += 1;
+      }
     }
   } catch (err) {
     failures += 1;
@@ -350,6 +367,32 @@ async function doctor(paths) {
   console.log(`instanceDir: ${paths.instanceDir}`);
   console.log(`overall: ${failures === 0 ? 'ready' : 'needs attention'}`);
   if (failures > 0) process.exitCode = 1;
+}
+
+async function chat(args, paths) {
+  const { configureLocalChat, readLocalChatSettings } = await import(
+    './owner-bootstrap.js'
+  );
+  const [action, ...rest] = args;
+  if (action === 'enable' || action === 'disable') {
+    const enabled = action === 'enable';
+    if (rest.length > 0 && !(enabled && rest.length === 2 && rest[0] === '--port')) {
+      throw new Error(`Usage: skoobi chat ${action}${enabled ? ' [--port <port>]' : ''}`);
+    }
+    const result = configureLocalChat(paths, { enabled, port: rest[1] });
+    console.log(
+      `Local chat ${result.changed ? 'is' : 'was already'} ${action}d${enabled ? ` on port ${result.port}` : ''}.`,
+    );
+    if (result.changed) console.log('Run: skoobi restart');
+    return;
+  }
+  const settings = readLocalChatSettings(paths);
+  if (!settings.enabled || !settings.tokenConfigured) {
+    throw new Error('Local chat is off; run: skoobi chat enable');
+  }
+  const { askLocalChat, openLocalChat } = await import('./local-chat.js');
+  if (args.length === 0) await openLocalChat(settings);
+  else await askLocalChat(settings, args.join(' '));
 }
 
 function printLinuxServiceJournal(paths) {
@@ -531,6 +574,9 @@ try {
       console.log('Run: skoobi restart');
       break;
     }
+    case 'chat':
+      await chat(opts.passthrough, paths);
+      break;
     case 'logs':
       logs(paths);
       break;

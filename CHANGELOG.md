@@ -2,6 +2,12 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
+## Unreleased
+
+- Skoobi has its own chat on the device, without Telegram: `skoobi chat enable`, then `skoobi chat`. It keeps its history and memory after a restart, listens on 127.0.0.1 only and is protected by a key in the instance `.env`. It is off by default.
+- The service and the installer work without a Telegram bot token when this chat is enabled.
+- The Telegram bot id `local` is reserved for this chat. A bot configured with that id does not start until you choose another one.
+
 ## 2.9.0
 
 - New installations use the local Russian Silero voice Oksana for spoken replies. The installer downloads the model, Russian stress dictionary and CPU runtime once. Message text stays on the host during synthesis.

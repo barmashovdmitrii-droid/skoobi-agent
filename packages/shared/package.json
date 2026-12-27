@@ -31,6 +31,10 @@
       "types": "./dist/media-manifest.d.ts",
       "default": "./dist/media-manifest.js"
     },
+    "./local-chat": {
+      "types": "./dist/local-chat.d.ts",
+      "default": "./dist/local-chat.js"
+    },
     "./telegram-jid": {
       "types": "./dist/telegram-jid.d.ts",
       "default": "./dist/telegram-jid.js"

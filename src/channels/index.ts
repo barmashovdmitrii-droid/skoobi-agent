@@ -20,3 +20,10 @@ if (
 ) {
   await import('./whatsapp.js');
 }
+
+// Собственный чат на этом устройстве, без внешнего мессенджера. Тоже по флагу
+// (`skoobi chat enable`), и флаг, и ключ читаются только из .env.
+const localChatEnv = readEnvFile(['SKOOBI_LOCAL_CHAT_ENABLED']);
+if (/^(?:1|true|yes|on)$/i.test(localChatEnv.SKOOBI_LOCAL_CHAT_ENABLED ?? '')) {
+  await import('./local.js');
+}

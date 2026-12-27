@@ -6,6 +6,7 @@ export * from './env.js';
 export * from './log-sanitize.js';
 export * from './media-manifest.js';
 export * from './xml.js';
+export * from './local-chat.js';
 export * from './telegram-jid.js';
 export * from './telegram-identity.js';
 export * from './channel-types.js';

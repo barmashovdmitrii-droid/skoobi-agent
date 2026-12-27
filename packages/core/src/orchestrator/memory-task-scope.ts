@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
+import { LOCAL_OWNER_ID, isLocalOwnerJid } from '@skoobi/shared/local-chat';
 import type { RegisteredGroup, ScheduledTask } from './types.js';
 import { TenantRegistry, loadOwnerAllowlistFromEnv } from './tenant-registry.js';
 import { buildStructuredMemoryContext } from './memory-state-context.js';
@@ -35,7 +36,8 @@ function currentScope(task: Task, groups: Groups): MemoryStateScope | null {
       task.creator_authorization !== 'owner_sender' ||
       !task.creator_identity_id || !task.creator_sender_id) return null;
   const owners = loadOwnerAllowlistFromEnv().telegram_user_ids;
-  if (owners.size && !owners.has(task.creator_sender_id)) return null;
+  if (owners.size && !owners.has(task.creator_sender_id) &&
+      !(isLocalOwnerJid(task.chat_jid) && task.creator_sender_id === LOCAL_OWNER_ID)) return null;
   const tenant = TenantRegistry.fromRegisteredGroups(groups).resolveTelegramJid(task.chat_jid);
   if (!tenant || tenant.folder !== task.group_folder) return null;
   return { chatJid: task.chat_jid, tenantId: tenant.tenant_id,

@@ -9,6 +9,7 @@ import {
   type LaunchdProbeDeps,
   type ServiceStatus as SharedServiceStatus,
 } from '@skoobi/shared/launchd-services';
+import { LOCAL_OWNER_JID } from '@skoobi/shared/local-chat';
 import { logger } from '@skoobi/shared/logger';
 
 import { readDb } from './db.js';
@@ -279,9 +280,11 @@ export function collectMainChat(): {
     .prepare(
       `SELECT jid, name, folder FROM registered_groups
        WHERE jid LIKE 'tg:%' AND COALESCE(is_main, 0) = 1
-       ORDER BY jid LIMIT 1`,
+       ORDER BY (jid = ?), jid LIMIT 1`,
     )
-    .get() as { jid: string; name: string; folder: string } | undefined;
+    .get(LOCAL_OWNER_JID) as
+    | { jid: string; name: string; folder: string }
+    | undefined;
   return row || null;
 }
 

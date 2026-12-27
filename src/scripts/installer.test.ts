@@ -1114,6 +1114,161 @@ describe('Skoobi installer scripts', () => {
     );
   });
 
+  it('turns the local chat on before the first start and keeps its key private', () => {
+    const state = createOwnerCliState({ token: '' });
+    fs.rmSync(state.dbFile);
+    const chat = (...args: string[]) =>
+      runResult(
+        process.execPath,
+        [
+          'bin/skoobi.js',
+          'chat',
+          ...args,
+          '--prefix',
+          state.prefix,
+          '--instance',
+          state.instance,
+        ],
+        { env: { ...process.env, HOME: tempDir('skoobi-chat-home-') } },
+      );
+    const key = () =>
+      /^SKOOBI_LOCAL_CHAT_TOKEN="([A-Za-z0-9_-]{43})"$/m.exec(
+        fs.readFileSync(state.envFile, 'utf8'),
+      )?.[1];
+
+    expect(chat('привет').stderr).toContain('Local chat is off');
+    const enabled = chat('enable', '--port', '3456');
+    expect(enabled.status).toBe(0);
+    expect(enabled.stdout).toContain('port 3456');
+    const firstKey = key();
+    expect(firstKey).toBeTruthy();
+    expect(`${enabled.stdout}${enabled.stderr}`).not.toContain(firstKey);
+    expect(fs.statSync(state.envFile).mode & 0o777).toBe(0o600);
+
+    expect(chat('enable').stdout).toContain('already enabled');
+    expect(chat('enable', '--port', '80').status).not.toBe(0);
+    expect(chat('disable').status).toBe(0);
+    expect(fs.readFileSync(state.envFile, 'utf8')).toContain(
+      'SKOOBI_LOCAL_CHAT_ENABLED="false"',
+    );
+    expect(chat('enable').status).toBe(0);
+    expect(key()).toBe(firstKey);
+  });
+
+  it('keeps the local chat and the Telegram owner apart', () => {
+    const state = createOwnerCliState();
+    const db = new Database(state.dbFile);
+    db.prepare(
+      `INSERT INTO registered_groups
+         (jid, name, folder, trigger_pattern, added_at, requires_trigger, is_main, runtime)
+       VALUES ('tg:local:1', 'Owner', 'local_owner', '@Skoobi', ?, 0, 1, 'sandbox')`,
+    ).run('2026-01-01T00:00:00.000Z');
+    db.close();
+    const result = runOwnerCli(state, '123456789');
+    expect(result.status).toBe(0);
+    expect(ownerRows(state.dbFile).map((row) => row.jid)).toEqual([
+      'tg:123456789',
+      'tg:local:1',
+    ]);
+  });
+
+  it('doctor accepts the local chat instead of Telegram, but only when it works', () => {
+    const state = createOwnerCliState({ token: '' });
+    const ok = 'printf "ok 1.0.0\\n"';
+    const fake = makeFakeCommands({
+      node: 'printf "v22.14.0\\n"',
+      npm: ok,
+      git: ok,
+      sqlite3: ok,
+      curl: ok,
+      rg: ok,
+      bwrap: ok,
+      socat: ok,
+      codex: ok,
+    });
+    const doctor = () =>
+      runResult(
+        process.execPath,
+        ['bin/skoobi.js', 'doctor', '--prefix', state.prefix],
+        {
+          env: {
+            ...process.env,
+            HOME: tempDir('skoobi-doctor-home-'),
+            PATH: fake.bin,
+          },
+        },
+      );
+    fs.appendFileSync(state.envFile, 'SKOOBI_LOCAL_CHAT_ENABLED=true\n');
+    const broken = doctor();
+    expect(broken.status).not.toBe(0);
+    expect(broken.stdout).toContain('local chat: problem');
+    expect(broken.stdout).toContain('telegram token: problem');
+
+    const key = 'k'.repeat(43);
+    fs.appendFileSync(state.envFile, `SKOOBI_LOCAL_CHAT_TOKEN=${key}\n`);
+    const ready = doctor();
+    expect(ready.stdout).toContain('local chat: ok');
+    expect(ready.stdout).toContain('telegram: not configured (optional');
+    expect(ready.stdout).toContain('overall: ready');
+    expect(ready.status).toBe(0);
+    expect(`${ready.stdout}${ready.stderr}`).not.toContain(key);
+  });
+
+  it('starts the service without Telegram only when the local chat is requested', () => {
+    const remote = createRemote();
+    const install = (instance: string, extra: Record<string, string>) => {
+      const prefix = tempDir();
+      const home = tempDir();
+      const fake = makeFakeCommands({
+        uname: 'printf "Linux\\n"',
+        systemctl: `printf '%s\\n' "$*" >>"$FAKE_CALL_LOG"
+case "\${2:-}" in
+  is-active|is-enabled) grep -q '^--user enable --now' "$FAKE_CALL_LOG" || exit 3 ;;
+esac`,
+      });
+      const result = runResult(
+        'bash',
+        [
+          'scripts/install.sh',
+          '--prefix',
+          prefix,
+          '--instance',
+          instance,
+          '--without-voice',
+          '--yes',
+        ],
+        {
+          env: transportEnv(remote, home, {
+            PATH: `${fake.bin}:${process.env.PATH || ''}`,
+            FAKE_CALL_LOG: fake.log,
+            ...extra,
+          }),
+        },
+      );
+      return { result, prefix, log: fake.log };
+    };
+
+    const refused = install('no-chat', {});
+    expect(refused.result.status).not.toBe(0);
+    expect(refused.result.stderr).toContain('Telegram bot token is required');
+
+    const { result, prefix, log } = install('own-chat', {
+      SKOOBI_LOCAL_CHAT_ENABLED: 'true',
+    });
+    expect(result.stderr).not.toContain('Telegram bot token is required');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('skoobi chat');
+    expect(fs.readFileSync(log, 'utf8')).toContain('--user enable --now');
+    const env = fs.readFileSync(
+      path.join(prefix, 'instances', 'own-chat', '.env'),
+      'utf8',
+    );
+    expect(env).toContain('SKOOBI_LOCAL_CHAT_ENABLED="true"');
+    const key = /^SKOOBI_LOCAL_CHAT_TOKEN="([A-Za-z0-9_-]{43})"$/m.exec(env)?.[1];
+    expect(key).toBeTruthy();
+    expect(`${result.stdout}${result.stderr}`).not.toContain(key);
+  }, 30_000);
+
   it('doctor fails on old Node, missing Telegram setup, or failed Codex login', () => {
     const notReady = createOwnerCliState({ token: '' });
     const fake = makeFakeCommands({
