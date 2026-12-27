@@ -278,11 +278,21 @@ export function createLocalChatServer(
     });
   }
 
+  // An old window must not act on a new conversation after a clear.
+  function checkHistory(params: URLSearchParams): void {
+    const expected = integerParam(params, 'historyRevision', 0, Number.MAX_SAFE_INTEGER);
+    if (expected !== undefined && expected !== backend.activity().historyRevision) {
+      throw new HttpError(409, 'history_changed');
+    }
+  }
+
   async function postMessage(
+    params: URLSearchParams,
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
     const body = await readJson(req);
+    checkHistory(params);
     const id = uuid(body.id, 'invalid_id');
     const files = fileIds(body.files);
     const text = messageText(body.text, files, MAX_MESSAGE_CHARS);
@@ -328,7 +338,9 @@ export function createLocalChatServer(
     if (length === undefined) throw new HttpError(411, 'length_required');
     if (Number(length) === 0) throw new HttpError(400, 'empty_file');
     if (Number(length) > MAX_FILE_BYTES) throw new HttpError(413, 'too_large');
+    checkHistory(params);
     const { outcome, ...file } = await backend.upload(id, name, req);
+    if (outcome === 'history_changed') throw new HttpError(409, outcome);
     if (outcome === 'conflict') throw new HttpError(409, 'id_already_used');
     sendJson(res, 200, { id, ...file, duplicate: outcome === 'duplicate' });
   }
@@ -456,18 +468,13 @@ export function createLocalChatServer(
     } else if (route === 'POST /v1/window') {
       sendJson(res, 200, { ticket: windowAccess.issueTicket() });
     } else if (route === 'POST /v1/messages') {
-      await postMessage(req, res);
+      await postMessage(url.searchParams, req, res);
     } else if (route === 'GET /v1/messages') {
       await getMessages(url.searchParams, res);
     } else if (stopRoute) {
       postStop(stopRoute[1], res);
     } else if (route === 'DELETE /v1/messages') {
-      const expected = integerParam(
-        url.searchParams, 'historyRevision', 0, Number.MAX_SAFE_INTEGER,
-      );
-      if (expected !== undefined && expected !== backend.activity().historyRevision) {
-        throw new HttpError(409, 'history_changed');
-      }
+      checkHistory(url.searchParams);
       if (!backend.clear()) throw new HttpError(409, 'busy');
       sendJson(res, 200, { cleared: true });
     } else if (route === 'POST /v1/import') {

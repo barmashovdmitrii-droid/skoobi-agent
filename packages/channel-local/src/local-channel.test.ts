@@ -3,6 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import { PassThrough } from 'stream';
 import { randomUUID } from 'crypto';
 
 import Database from 'better-sqlite3';
@@ -67,7 +68,12 @@ interface Reply {
 function call(
   method: string,
   route: string,
-  options: { body?: unknown; raw?: Buffer; headers?: Record<string, string>; socketPath?: string } = {},
+  options: {
+    body?: unknown;
+    raw?: Buffer | PassThrough;
+    headers?: Record<string, string>;
+    socketPath?: string;
+  } = {},
 ): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -101,6 +107,10 @@ function call(
       },
     );
     req.on('error', reject);
+    if (options.raw instanceof PassThrough) {
+      options.raw.pipe(req);
+      return;
+    }
     req.end(
       options.body === undefined
         ? options.raw
@@ -562,7 +572,7 @@ describe('local chat window', () => {
         await browser?.close();
       });
 
-      async function openWindow() {
+      async function newWindow() {
         const page = await browser.newPage({
           locale: 'ru-RU',
           viewport: { width: 320, height: 640 },
@@ -580,6 +590,11 @@ describe('local chat window', () => {
           },
           await newTicket(),
         );
+        return page;
+      }
+
+      async function openWindow() {
+        const page = await newWindow();
         const listening = page.waitForRequest('**/v1/messages?after=*');
         await page.goto('http://127.0.0.1:' + channel.port() + '/');
         await listening;
@@ -621,6 +636,101 @@ describe('local chat window', () => {
         expect(await page.locator('#composer-error').innerText()).toContain(
           'заново',
         );
+      });
+
+      it('waits for the first snapshot before sending or attaching', async () => {
+        const page = await newWindow();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        await page.route('**/v1/status', async (route) => {
+          await gate;
+          await route.continue();
+        });
+        await page.goto('http://127.0.0.1:' + channel.port() + '/');
+        const input = page.locator('#text');
+        await input.fill('до первой загрузки');
+        const blocked = await page.locator('#send').isDisabled();
+        const noFiles = await page.locator('#attach').isDisabled();
+        await input.press('Enter');
+        await call('DELETE', '/v1/messages');
+        const listening = page.waitForRequest('**/v1/messages?after=*');
+        release();
+        await listening;
+        expect([blocked, noFiles, received.length]).toEqual([true, true, 0]);
+        expect(await input.inputValue()).toBe('до первой загрузки');
+        expect(await page.locator('#send').isEnabled()).toBe(true);
+        expect(await page.locator('#attach').isEnabled()).toBe(true);
+      });
+
+      it('recovers unconfirmed text after a clear without resending old files or quotes', async () => {
+        await channel.sendMessage(JID, 'старый ответ');
+        const page = await openWindow();
+        await page.getByText('Ответить', { exact: true }).click();
+        await page.locator('#file-input').setInputFiles({
+          name: 'draft.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('draft'),
+        });
+        await page.locator('#attachments li:not(.uploading)').waitFor();
+        const input = page.locator('#text');
+        await input.fill('мой вопрос');
+        await page.context().setOffline(true);
+        await input.press('Enter');
+        await page.getByText('Повторить', { exact: true }).waitFor();
+        await input.fill('второй черновик');
+        expect((await call('DELETE', '/v1/messages')).status).toBe(200);
+        await page.context().setOffline(false);
+        await page.getByText('старый ответ', { exact: true }).waitFor({ state: 'hidden' });
+        expect(await page.locator('article .text').allTextContents()).toEqual(['мой вопрос']);
+        expect(await page.locator('article .file, .quoted').count()).toBe(0);
+        const restore = page.getByText('В черновик', { exact: true });
+        await restore.click();
+        expect(await input.inputValue()).toBe('второй черновик');
+        expect(received).toHaveLength(0);
+        await input.fill('');
+        await restore.click();
+        expect(await input.inputValue()).toBe('мой вопрос');
+        expect(await page.locator('#composer-error').innerText()).toContain('заново');
+        expect(received).toHaveLength(0);
+        await input.press('Enter');
+        await page.locator('article .state.failed').waitFor({ state: 'hidden' });
+        await vi.waitFor(() => expect(received).toHaveLength(1));
+        expect(received[0].content).toBe('мой вопрос');
+      }, 12000);
+
+      it('does not run a retry twice if the acknowledgement and clear were missed', async () => {
+        const page = await newWindow();
+        // Hold back the stream so it cannot acknowledge the message or the clear.
+        let resume!: () => void;
+        const waiting = new Promise<void>((resolve) => (resume = resolve));
+        let loseReply = true;
+        await page.route('**/v1/messages*', async (route) => {
+          const req = route.request();
+          if (new URL(req.url()).searchParams.has('after')) await waiting;
+          if (req.method() === 'POST' && loseReply) {
+            loseReply = false;
+            await route.fetch();
+            return route.abort();
+          }
+          return route.continue();
+        });
+        await page.goto('http://127.0.0.1:' + channel.port() + '/');
+        await page.locator('#open-clear:enabled').waitFor();
+        await page.locator('#text').fill('одно поручение');
+        await page.locator('#send').click();
+        const retry = page.getByText('Повторить', { exact: true });
+        await retry.waitFor();
+        expect(received).toHaveLength(1);
+        channel.turns.ended(JID, { state: 'done' });
+        expect((await call('DELETE', '/v1/messages')).status).toBe(200);
+        const response = page.waitForResponse((r) => r.request().method() === 'POST');
+        await retry.click();
+        const status = (await response).status();
+        resume();
+        expect(status).toBe(409);
+        await page.getByText('В черновик', { exact: true }).waitFor();
+        expect(received).toHaveLength(1);
+        expect((await call('GET', '/v1/messages')).body.messages).toEqual([]);
       });
 
       it('does not leave the offline banner up for another long poll', async () => {
@@ -923,6 +1033,44 @@ describe('clearing the chat', () => {
     const page = await call('GET', '/v1/messages');
     expect(page.body.messages.map((message: { text: string }) => message.text))
       .toEqual(['new conversation']);
+  });
+
+  it('rejects a delayed retry and file from a cleared window', async () => {
+    const { body } = await call('GET', '/v1/messages');
+    const revision = 'historyRevision=' + body.activity.historyRevision;
+    const message = { id: randomUUID(), text: 'сделай один раз' };
+    const retry = () => call('POST', '/v1/messages?' + revision, { body: message });
+    expect((await retry()).status).toBe(202);
+    channel.turns.ended(JID, { state: 'done' });
+    expect((await call('DELETE', '/v1/messages')).status).toBe(200);
+    const late = await retry();
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe('history_changed');
+    expect(received).toHaveLength(1);
+    const file = '/v1/files/' + randomUUID() + '?name=late.txt&' + revision;
+    expect((await call('PUT', file, { raw: Buffer.from('a') })).status).toBe(409);
+  });
+
+  it('discards a file still arriving during a clear, including its partial data', async () => {
+    const id = randomUUID();
+    const raw = new PassThrough();
+    const files = path.join(dir, 'files');
+    const pending = call('PUT', '/v1/files/' + id + '?name=late.txt', {
+      raw,
+      headers: { 'Content-Length': '2' },
+    });
+    raw.write('a');
+    try {
+      await vi.waitFor(() => expect(fs.readdirSync(files)).toHaveLength(1));
+      expect((await call('DELETE', '/v1/messages')).status).toBe(200);
+    } finally {
+      raw.end('b');
+    }
+    const late = await pending;
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe('history_changed');
+    expect(fs.readdirSync(files)).toEqual([]);
+    expect((await call('GET', '/v1/files/' + id)).status).toBe(404);
   });
 
   it('waits for the work to end and then removes messages and files', async () => {
