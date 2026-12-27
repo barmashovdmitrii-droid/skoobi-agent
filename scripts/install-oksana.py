@@ -10,6 +10,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from http.client import IncompleteRead
@@ -21,7 +22,15 @@ DEFAULT = Path.home() / ".local/share/skoobi/voice/silero-oksana"
 WEIGHTS = "v5_cis_base_nostress.pt"
 MODEL_URL = "https://models.silero.ai/models/tts/ru/" + WEIGHTS
 MODEL_HASH = "0405777e332906f0644e08a680f7cfdc2137ea864090079c1fdd30a43c1b8761"
-BOOTSTRAP = "https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-"
+# conda-forge never replaces a published build. The same binary was once taken
+# from a GitHub release, whose files were later swapped under the same tag.
+BOOTSTRAP = "https://conda.anaconda.org/conda-forge/{}/micromamba-2.10.0-0.tar.bz2"
+PACKAGE_HASH = {
+    "linux-64": "9a97976244929bbae28fb1fae504e74a3e7e6d1932870e3a03321f01b7fbd07b",
+    "linux-aarch64": "890bc4906e6ab17f1b393f0da21547f75e000078e573a156316ec925b92a4a4c",
+    "osx-64": "17b20c4271d65c030a5c86788f5ca86eb575187209f626edabdb8c6a875c6838",
+    "osx-arm64": "acef4eaab19ec2174ad5a449e5aad981ca326270db819502ff096a92fc31caa6",
+}
 BOOT_HASH = {
     "linux-64": "701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd",
     "linux-aarch64": "3bb56786e21b9b24024f599fe9185b4a59dc3f9f59937a42311ee583adbbb23c",
@@ -66,6 +75,16 @@ def fetch(url, path, expected):
         raise ValueError("Checksum mismatch for " + path.name)
 
 
+def fetch_bootstrap(tag, tool):
+    package = tool.with_name(tool.name + ".tar.bz2")
+    fetch(BOOTSTRAP.format(tag), package, PACKAGE_HASH[tag])
+    with tarfile.open(package, "r:bz2") as archive:
+        with archive.extractfile("bin/micromamba") as source, tool.open("wb") as dest:
+            shutil.copyfileobj(source, dest, 1024 * 1024)
+    if digest(tool) != BOOT_HASH[tag]:
+        raise ValueError("Checksum mismatch for " + tool.name)
+
+
 def identity(tag):
     files = [SOURCE / f for f in FILES] + [SOURCE / "locks" / (tag + ".lock"), SOURCE / "locks/python.txt"]
     return {**{f.name: digest(f) for f in files}, WEIGHTS: MODEL_HASH, "platform": tag}
@@ -106,7 +125,7 @@ def install(target, tag, expected):
         with tempfile.TemporaryDirectory(prefix=".skoobi-voice-build-", dir=target.parent) as tmp:
             work = Path(tmp)
             tool = work / "micromamba"
-            fetch(BOOTSTRAP + tag, tool, BOOT_HASH[tag])
+            fetch_bootstrap(tag, tool)
             tool.chmod(0o700)
             fetch(MODEL_URL, generation / WEIGHTS, MODEL_HASH)
             for filename in FILES:
