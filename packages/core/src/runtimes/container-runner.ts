@@ -200,6 +200,8 @@ export interface CodexTurnTelemetry {
   modelRequests?: number;
   /** The tier the runner asked for (null = the account default). */
   requestedServiceTier?: 'priority' | null;
+  /** The effort the runner asked for; unset = the model's own default. */
+  requestedReasoningEffort?: string;
   /** The tier codex applied (null = standard; undefined = not observed). */
   serviceTier?: string | null;
   reasoningEffort?: string | null;

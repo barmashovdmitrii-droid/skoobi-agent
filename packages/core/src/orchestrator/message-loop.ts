@@ -5197,10 +5197,64 @@ function errorPayload(err: unknown): Record<string, unknown> {
   return { message: String(err) };
 }
 
+const RECENT_MESSAGES = 15;
+/**
+ * The device's own chat gets more: the runner sends a message only once per
+ * thread, so this costs tokens only when a fresh thread starts, and there it is
+ * what carries the conversation over. After the newest messages come the
+ * owner's own short ones: what they said about themselves long ago is worth
+ * more there than old answers, which the agent can look up.
+ */
+const OWN_CHAT_HISTORY_MESSAGES = 240;
+const OWN_CHAT_RECENT_MESSAGES = 40;
+// Well under what the runner sends once per thread (STANDING_STUB_MAX_BYTES):
+// past that it would repeat every message with each question.
+const OWN_CHAT_RECENT_CHARS = 32_000;
+const OWN_CHAT_NEWEST_MESSAGES = 4;
+const OWN_CHAT_OLDER_MESSAGES = 100;
+const OWN_CHAT_OLDER_CHARS = 8_000;
+const OWN_CHAT_OLDER_MESSAGE_CHARS = 400;
+
+/**
+ * The part of the own chat's history (oldest first) a turn offers: the newest
+ * few always, up to OWN_CHAT_RECENT_MESSAGES while they are short, then older
+ * short messages of the owner.
+ */
+export function ownChatContextMessages<
+  T extends { content: string; is_from_me?: boolean; is_bot_message?: boolean },
+>(messages: T[]): T[] {
+  let from = messages.length;
+  const oldest = Math.max(0, messages.length - OWN_CHAT_RECENT_MESSAGES);
+  let chars = 0;
+  while (from > oldest) {
+    chars += messages[from - 1].content.length;
+    if (
+      chars > OWN_CHAT_RECENT_CHARS &&
+      messages.length - from >= OWN_CHAT_NEWEST_MESSAGES
+    ) {
+      break;
+    }
+    from -= 1;
+  }
+  const older: T[] = [];
+  chars = 0;
+  for (let i = from - 1; i >= 0 && older.length < OWN_CHAT_OLDER_MESSAGES; i -= 1) {
+    const message = messages[i];
+    if (message.is_from_me || message.is_bot_message) continue;
+    if (message.content.length > OWN_CHAT_OLDER_MESSAGE_CHARS) continue;
+    chars += message.content.length;
+    if (chars > OWN_CHAT_OLDER_CHARS) break;
+    older.unshift(message);
+  }
+  return [...older, ...messages.slice(from)];
+}
+
 const CODEX_THREAD_ROTATION_REASONS = new Set([
   'context-changed',
   'expired',
   'oversized',
+  // The device's own chat: its thread got too long to resend with each request.
+  'context-full',
   // W02: the tier asked for differs from the thread's birth tier (only with
   // SKOOBI_CODEX_TIER_ROTATE).
   'tier-changed',
@@ -8962,14 +9016,23 @@ async function processGroupMessagesInner(
   //
   // Ниже 15 опускать нельзя: сжатие заменяет историю сводкой каждые 7-8 ходов,
   // и этот блок — единственное, что переносит недавнюю переписку через него.
-  const recentMessages = getRecentConversationMessages(
+  const isOwnChat = chatJid.startsWith('tg:local:');
+  const earlierMessages = getRecentConversationMessages(
     chatJid,
     missedMessages[0].timestamp,
-    15,
+    isOwnChat ? OWN_CHAT_HISTORY_MESSAGES : RECENT_MESSAGES,
     // A refused unverified row (W06) does not come back as «continuity» either.
   ).filter((message) => !rejectedUnverifiedIds.has(message.id));
+  const recentMessages = isOwnChat
+    ? ownChatContextMessages(earlierMessages)
+    : earlierMessages;
   prompt = prependRecentConversationContext(prompt, recentMessages, TIMEZONE, {
     anonymizeSenderNames: !isMainGroup,
+    ...(recentMessages.length < earlierMessages.length
+      ? {
+          note: 'Some older messages, mostly your answers, are left out: look them up in the chat history when you need them.',
+        }
+      : {}),
   });
   prompt = prependInteractiveContinuationContext(
     prompt, recentMessages, missedMessages, TIMEZONE,
@@ -12533,7 +12596,9 @@ async function processGroupMessagesInner(
         durationMs: agentResult.durationMs,
         requests: agentResult.codexTurn.modelRequests ?? null,
         usageSource: agentResult.codexTurn.usageSource ?? null,
+        // The whole input; the part the provider took from its cache apart.
         inputTokens: agentResult.usage?.inputTokens ?? null,
+        cachedInputTokens: agentResult.usage?.cacheReadInputTokens ?? null,
         outputTokens: agentResult.usage?.outputTokens ?? null,
       },
       `codex turn settings: ${describeCodexTurnSettings(agentResult.codexTurn)}`,

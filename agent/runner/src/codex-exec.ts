@@ -37,6 +37,11 @@ export interface CodexRunnerConfig {
   reasoningEffort?: string;
   webSearchEnabled?: boolean;
   /**
+   * Compact the thread once it has grown by this many tokens since its start
+   * or its last compaction; unset = codex decides, near the end of the window.
+   */
+  compactAfterTokens?: number;
+  /**
    * W23 (r1111): turn off codex's own sleep tool — set by the runner when the
    * run has the claudeclaw wait_until tool, which wakes on a new message.
    */
@@ -141,6 +146,8 @@ export interface CodexTurnTelemetry {
   modelRequests?: number;
   /** The tier the runner asked for (null = the account default). */
   requestedServiceTier?: 'priority' | null;
+  /** The effort the runner asked for; unset = the model's own default. */
+  requestedReasoningEffort?: string;
   /**
    * The tier codex applied (thread_settings_applied.service_tier); null when
    * the key is absent — the standard tier — and undefined when not observed.
@@ -709,6 +716,17 @@ export function buildCodexTurnArgs(opts: {
     args.push(
       '-c',
       `model_reasoning_effort=${tomlString(config.reasoningEffort)}`,
+    );
+  }
+  if (config.compactAfterTokens) {
+    // Count the growth only. With the default scope (the whole context) a
+    // thread whose instructions and kept user messages alone pass the limit is
+    // compacted before every single request (measured on codex 0.166.0).
+    args.push(
+      '-c',
+      `model_auto_compact_token_limit=${config.compactAfterTokens}`,
+      '-c',
+      'model_auto_compact_token_limit_scope="body_after_prefix"',
     );
   }
   if (config.sandboxMode === 'read-only') {
@@ -1415,6 +1433,24 @@ export function codexThreadContextFill(
   tailBytes = ROLLOUT_TAIL_BYTES,
   maxScanBytes = ROLLOUT_SCAN_BYTES,
 ): number | null {
+  const usage = codexThreadContextUsage(codexHome, threadId, tailBytes, maxScanBytes);
+  return usage && usage.window > 0 ? usage.used / usage.window : null;
+}
+
+/** Input tokens of the thread's newest request; null when unknown. */
+export function codexThreadContextTokens(
+  codexHome: string | undefined,
+  threadId: string | undefined,
+): number | null {
+  return codexThreadContextUsage(codexHome, threadId)?.used ?? null;
+}
+
+function codexThreadContextUsage(
+  codexHome: string | undefined,
+  threadId: string | undefined,
+  tailBytes = ROLLOUT_TAIL_BYTES,
+  maxScanBytes = ROLLOUT_SCAN_BYTES,
+): { used: number; window: number } | null {
   if (!codexHome || !threadId) return null;
   const file = findCodexRolloutFile(codexRolloutFiles(codexHome), threadId);
   if (!file) return null;
@@ -1426,7 +1462,7 @@ export function codexThreadContextFill(
     | undefined;
   const used = Number(info?.last_token_usage?.input_tokens);
   const window = Number(info?.model_context_window);
-  return used > 0 && window > 0 ? used / window : null;
+  return used > 0 ? { used, window } : null;
 }
 
 /**

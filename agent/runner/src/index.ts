@@ -40,6 +40,7 @@ import {
   CODEX_KEPT_IMAGE_BYTES,
   codexAccountUsedPercent,
   codexThreadContextFill,
+  codexThreadContextTokens,
   codexThreadNearCompaction,
   DEFAULT_CODEX_TURN_TIMEOUT_MS,
   isCodexImageMarkerText,
@@ -338,6 +339,8 @@ interface ContainerOutput {
       | 'context-changed'
       | 'expired'
       | 'oversized'
+      // The device's own chat only: see ownChatContextFull.
+      | 'context-full'
       // W02: the tier asked for differs from the one the thread was born
       // with (only with SKOOBI_CODEX_TIER_ROTATE).
       | 'tier-changed'
@@ -1393,10 +1396,42 @@ const OWN_CHAT_CONTEXT_TAGS = [
   ...STANDING_CONTEXT_TAGS,
   'structured_memory',
 ] as const;
+
+/**
+ * Every request to the model carries the whole thread again, and codex compacts
+ * it only near the end of a 272 000-token window: after 89 questions each
+ * request of the phone chat took about 70 000 tokens, six of them in one task.
+ * So the own chat moves to a fresh thread once the last request passed
+ * OWN_CHAT_IDLE_CONTEXT_TOKENS and the chat has been quiet for
+ * OWN_CHAT_IDLE_MS (the provider's cache of the old thread is mostly gone by
+ * then), or at OWN_CHAT_MAX_CONTEXT_TOKENS in any case. The fresh thread gets
+ * the instructions, the memory, the recent messages and the owner's older short
+ * ones again; the rest stays in the chat history tool.
+ */
+export const OWN_CHAT_IDLE_CONTEXT_TOKENS = 50_000;
+export const OWN_CHAT_IDLE_MS = 10 * 60 * 1000;
+export const OWN_CHAT_MAX_CONTEXT_TOKENS = 75_000;
+/** One long task inside a turn: codex compacts after this much growth. */
+export const OWN_CHAT_COMPACT_AFTER_TOKENS = 50_000;
+
+/** `contextTokens` null and an unknown last write never force a new thread. */
+export function ownChatContextFull(
+  contextTokens: number | null,
+  lastWriteMs: number | undefined,
+  now: number,
+): boolean {
+  if (contextTokens === null) return false;
+  if (contextTokens >= OWN_CHAT_MAX_CONTEXT_TOKENS) return true;
+  return (
+    contextTokens >= OWN_CHAT_IDLE_CONTEXT_TOKENS &&
+    lastWriteMs !== undefined &&
+    now - lastWriteMs >= OWN_CHAT_IDLE_MS
+  );
+}
 const RECENT_CONTEXT_TAG = 'recent_conversation_context';
 const STANDING_MESSAGE_PREFIX = 'message:';
-/** The host offers at most 15 earlier messages a turn. */
-const MAX_STANDING_MESSAGES = 60;
+/** The host offers at most 140 earlier messages a turn. */
+const MAX_STANDING_MESSAGES = 200;
 // The host escapes < > " in names, ids and texts (router.ts, formatMessages).
 const PROMPT_MESSAGE_RE = /^<message [^>\n]*\bid="([^"\n]+)"[^>\n]*>[^<]*<\/message>\n?/gm;
 
@@ -2338,6 +2373,7 @@ type TurnAccounting = Pick<
 export interface RequestedCodexTurnSettings {
   requestedModel?: string;
   requestedServiceTier: 'priority' | null;
+  requestedReasoningEffort?: string;
   fastTierDroppedForQuota: boolean;
   /** Why the fast tier was dropped (resolveCodexTurnServiceTier). */
   fastTierDroppedReason?: CodexFastTierDropReason;
@@ -2450,6 +2486,9 @@ export function codexTurnTelemetry(
   if (transientRetrySkipped) out.transientRetrySkipped = transientRetrySkipped;
   if (requested) {
     out.requestedServiceTier = requested.requestedServiceTier;
+    if (requested.requestedReasoningEffort) {
+      out.requestedReasoningEffort = requested.requestedReasoningEffort;
+    }
     if (requested.fastTierDroppedForQuota) {
       out.fastTierDroppedForQuota = true;
       if (requested.fastTierDroppedReason) {
@@ -3917,7 +3956,15 @@ export async function runCodexProviderLoop(
         ? undefined
         : preambles.claudeMdCopyHash,
       tierRotation,
-    );
+    ) ??
+      (ownChat &&
+      ownChatContextFull(
+        codexThreadContextTokens(process.env.CODEX_HOME, threadId),
+        rollout?.mtimeMs,
+        Date.now(),
+      )
+        ? 'context-full'
+        : null);
     // A tier rotation is marked on disk first (once a day per chat; the mark
     // outlives the thread files). Without the mark the next run could rotate
     // again, so then the thread is kept.
@@ -4313,6 +4360,9 @@ export async function runCodexProviderLoop(
       const requestedTurnSettings: RequestedCodexTurnSettings = {
         requestedModel: codexCfg.model,
         requestedServiceTier: serviceTier ?? null,
+        ...(codexCfg.reasoningEffort
+          ? { requestedReasoningEffort: codexCfg.reasoningEffort }
+          : {}),
         fastTierDroppedForQuota: tierDecision.droppedForQuota,
         ...(tierDecision.droppedReason
           ? { fastTierDroppedReason: tierDecision.droppedReason }
@@ -4331,6 +4381,7 @@ export async function runCodexProviderLoop(
       const turnOptions = {
         config: {
           ...codexCfg,
+          ...(ownChat ? { compactAfterTokens: OWN_CHAT_COMPACT_AFTER_TOKENS } : {}),
           ...(finalizeContinuations > 0 ? {
             timeoutMs: Math.max(1, continuationBudget().timeoutMs),
           } : {}),
