@@ -26,6 +26,7 @@ import {
   drainIpcInputDetailed,
   deferredResultDraft,
   elideUnchangedStandingBlocks,
+  isOwnChatJid,
   FOLLOW_UP_CONTINUATION_NOTE,
   followUpContinuationNote,
   interimProgressSuppressedOnRetry,
@@ -1803,6 +1804,96 @@ describe('elideUnchangedStandingBlocks', () => {
     expect(edited.blocks.tenant_long_term_context).not.toBe(
       blocks.tenant_long_term_context,
     );
+  });
+});
+
+describe('own chat: messages and structured memory are sent once', () => {
+  const line = (id: string, text = `текст ${id}`) =>
+    `<message sender="Owner" time="Dec 27, 2026, 9:00 AM" id="${id}">${text}</message>`;
+  const memory = (fact: string) =>
+    `<structured_memory>\n${fact}\n</structured_memory>`;
+  const turn = (earlier: string[], now: string[], fact = 'чай') =>
+    [
+      memory(fact),
+      ...(earlier.length
+        ? [
+            '<recent_conversation_context>',
+            'Previous messages from this same chat only.',
+            '<context timezone="UTC" />',
+            `<messages>\n${earlier.join('\n')}\n</messages>`,
+            '</recent_conversation_context>',
+          ]
+        : []),
+      `<context timezone="UTC" />\n<messages>\n${now.join('\n')}\n</messages>`,
+    ].join('\n');
+  const send = (
+    prompt: string,
+    state: ReturnType<typeof standingStateAfterTurn>,
+    ownChat = true,
+  ) => elideUnchangedStandingBlocks(prompt, state.blocks, state.bytes, undefined, 0, ownChat);
+  const after = (
+    prompt: string,
+    state: ReturnType<typeof standingStateAfterTurn> = { blocks: {}, bytes: {} },
+    inputBytes: number | undefined = 1_000,
+  ) => standingStateAfterTurn({ before: state, sent: send(prompt, state), inputBytes });
+
+  it('leaves out what the thread already got and keeps what it did not', () => {
+    const state = after(turn([], [line('1')]));
+    const second = send(turn([line('1'), line('2', 'ответ')], [line('3')]), state);
+    expect(second.prompt).not.toContain('текст 1');
+    expect(second.prompt).toContain('1 earlier message(s)');
+    expect(second.prompt).toContain(line('2', 'ответ'));
+    expect(second.prompt).toContain(line('3'));
+    expect(second.prompt).toContain('<structured_memory unchanged="true"/>');
+
+    const next = after(turn([line('1'), line('2', 'ответ')], [line('3')]), state);
+    const third = send(turn([line('1'), line('2', 'ответ'), line('3')], [line('4')]), next);
+    expect(third.prompt).toContain('3 earlier message(s)');
+    expect(third.prompt.match(/<message /g)).toHaveLength(1);
+    expect(third.prompt).toContain(line('4'));
+  });
+
+  it('sends a question that is asked again, an edited message and changed memory in full', () => {
+    const state = after(turn([], [line('1')]));
+    expect(send(turn([], [line('1')]), state).prompt).toContain(line('1'));
+    const edited = send(turn([line('1', 'другое')], [line('2')], 'кофе'), state).prompt;
+    expect(edited).toContain('другое');
+    expect(edited).toContain(memory('кофе'));
+  });
+
+  it('repeats everything the thread did not record or may lose', () => {
+    const prompt = turn([line('1')], [line('2')]);
+    const notRecorded = standingStateAfterTurn({
+      before: { blocks: {}, bytes: {} },
+      sent: send(turn([], [line('1')]), { blocks: {}, bytes: {} }),
+    });
+    expect(send(prompt, notRecorded).prompt).toBe(prompt);
+    const old = after(turn([], [line('1')]), undefined, STANDING_STUB_MAX_BYTES);
+    expect(send(prompt, old).prompt).toBe(prompt);
+    const held = standingStateAfterCompaction([turn([], [line('1')])], true);
+    expect(send(prompt, held).prompt).not.toContain('текст 1');
+    const cut = standingStateAfterCompaction(
+      [turn([], [line('1', 'тек…900 tokens truncated…1')])],
+      true,
+    );
+    expect(send(prompt, cut).prompt).toContain('текст 1');
+  });
+
+  it('remembers a bounded number of messages', () => {
+    let state = after(turn([], [line('0')]));
+    for (let i = 1; i < 100; i += 1) state = after(turn([], [line(String(i))]), state, 10);
+    const ids = Object.keys(state.blocks).filter((tag) => tag.startsWith('message:'));
+    expect(ids).toHaveLength(60);
+    expect(ids).toContain('message:99');
+  });
+
+  it('changes nothing in other chats', () => {
+    const state = after(turn([], [line('1')]));
+    const prompt = turn([line('1')], [line('2')]);
+    expect(send(prompt, state, false).prompt).toBe(prompt);
+    expect(isOwnChatJid('tg:local:1')).toBe(true);
+    expect(isOwnChatJid('tg:123')).toBe(false);
+    expect(isOwnChatJid('tg:support:1')).toBe(false);
   });
 });
 
