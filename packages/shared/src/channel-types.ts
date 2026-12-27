@@ -160,7 +160,10 @@ export type ChannelTurnEnd =
 export interface ChannelTurns {
   /** Id of the message the engine has now, if any. */
   open(jid: string): string | undefined;
+  /** Also when the run goes on after a pause. */
   started(jid: string): void;
+  /** The run waits before it asks the model; `started` or `ended` follows. */
+  paused(jid: string, error: ChannelTurnError): void;
   ended(jid: string, end: ChannelTurnEnd): void;
 }
 

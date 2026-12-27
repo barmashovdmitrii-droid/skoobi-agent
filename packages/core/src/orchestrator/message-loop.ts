@@ -9912,6 +9912,8 @@ async function processGroupMessagesInner(
         { chatJid, group: group.folder, waitMs: circuitWaitMs },
         'Codex circuit is cooling down; waiting it out instead of refusing',
       );
+      const { turns } = findChannel(channels, chatJid) ?? {};
+      turns?.paused(chatJid, 'unavailable');
       const waitUntil = Date.now() + circuitWaitMs;
       while (Date.now() < waitUntil) {
         // «Стоп» must not wait the pause out: there is no process to kill yet.
@@ -9919,6 +9921,7 @@ async function processGroupMessagesInner(
         await new Promise((resolve) =>
           setTimeout(resolve, Math.min(500, waitUntil - Date.now())));
       }
+      turns?.started(chatJid);
       circuitDecision = getProviderCircuitDecisionSafely({
         provider: DEFAULT_PROVIDER_FAILOVER_POLICY.primary,
         probeTimeoutMs: primaryCircuitProbeTimeoutMs,
