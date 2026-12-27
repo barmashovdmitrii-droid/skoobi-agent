@@ -2,7 +2,7 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
-## Unreleased
+## 2.10.0
 
 - Skoobi has its own chat on the device, without Telegram: `skoobi chat enable`, then `skoobi chat`. It keeps its history and memory after a restart, listens on 127.0.0.1 only and is protected by a key in the instance `.env`. It is off by default.
 - Apps can use this chat through its API: each question has its own answer and state, can be stopped, and reports why it failed. A Unix socket can replace the port.
