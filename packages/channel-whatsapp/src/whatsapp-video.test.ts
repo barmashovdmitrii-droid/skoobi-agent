@@ -27,12 +27,6 @@ import {
 
 const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 
-async function flushAsync(rounds = 8): Promise<void> {
-  for (let index = 0; index < rounds; index += 1) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
-}
-
 describe('local WhatsApp video processing', () => {
   let root: string;
   let receivedDir: string;
@@ -372,7 +366,7 @@ describe('local WhatsApp video processing', () => {
       transcribe: async () => null,
       maxConcurrentAnalyses: 1,
       maxQueuedAnalyses: 1,
-      queueTimeoutMs: 1_000,
+      queueTimeoutMs: 30_000,
     });
     const secondVideo = path.join(receivedDir, 'second.mp4');
     const thirdVideo = path.join(receivedDir, 'third.mp4');
@@ -381,14 +375,15 @@ describe('local WhatsApp video processing', () => {
 
     const first = processor(videoPath);
     await probeStartedPromise;
-    const second = processor(secondVideo);
-    await flushAsync();
-    const third = await processor(thirdVideo);
+    // Each call checks its file first, so either one can take the queue slot.
+    const waiting = [processor(secondVideo), processor(thirdVideo)];
+    const refused = await Promise.race(waiting);
 
-    expect(third.skippedReason).toBe('capacity_exhausted');
+    expect(refused.skippedReason).toBe('capacity_exhausted');
     releaseProbe();
     expect((await first).skippedReason).toBeUndefined();
-    expect((await second).skippedReason).toBeUndefined();
+    const reasons = (await Promise.all(waiting)).map((r) => r.skippedReason);
+    expect(reasons.filter((reason) => reason === undefined)).toHaveLength(1);
   });
 
   it('expires a queued analysis instead of starting it later in the background', async () => {
