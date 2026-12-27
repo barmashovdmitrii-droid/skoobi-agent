@@ -1562,6 +1562,19 @@ describe('computer_screenshot geometry and screenshot_id coordinates', () => {
 });
 
 describe('Codex Desktop tools are main-only', () => {
+  it('leaves out the screen and desktop tools when the helper is not set up', async () => {
+    process.env.CLAUDECLAW_IS_MAIN = '1';
+    process.env.CLAUDECLAW_IS_TRUSTED_OWNER_RUN = '1';
+    process.env.CLAUDECLAW_IS_DIRECT_OWNER_RUN = '1';
+    process.env.CLAUDECLAW_TASK_AUTHORIZATION_CAPABILITY = 'capability';
+    delete process.env.HELPER_SECRET;
+    await import('./ipc-mcp-stdio.js');
+
+    const names = [...registeredTools.keys()];
+    expect(names).toContain('send_message');
+    expect(names.filter((name) => /^(computer|codex_desktop)_/.test(name))).toEqual([]);
+  });
+
   it('does not register either bridge tool for a guest chat', async () => {
     process.env.CLAUDECLAW_IS_MAIN = '0';
     process.env.CLAUDECLAW_IS_TRUSTED_OWNER_RUN = '1';

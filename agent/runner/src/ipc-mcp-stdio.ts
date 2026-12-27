@@ -343,6 +343,11 @@ const registerTool: typeof server.tool = ((...rawArgs: unknown[]) => {
   if (DISALLOWED_TOOLS.has('*') || DISALLOWED_TOOLS.has(name)) {
     return undefined as unknown as ReturnType<typeof server.tool>;
   }
+  // Without the helper's secret every one of these calls fails (callHelper),
+  // yet their descriptions cost about 2 700 tokens in each new conversation.
+  if (/^(?:computer|codex_desktop)_/.test(name) && !process.env.HELPER_SECRET) {
+    return undefined as unknown as ReturnType<typeof server.tool>;
+  }
   // W15: tools that only read carry readOnlyHint, so a read-only turn
   // (forwarded text) can still use them (mcp-read-only-tools.ts).
   const args = withReadOnlyToolHint(rawArgs);

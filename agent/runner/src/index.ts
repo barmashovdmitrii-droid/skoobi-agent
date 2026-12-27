@@ -1378,6 +1378,64 @@ export const STANDING_CONTEXT_TAGS = [
   'task_continuity',
 ] as const;
 
+/**
+ * The app's own chat (tg:local:<n>) is a new thread for every person who starts
+ * it and pays for each repeated token, so there two more things are sent once:
+ * the structured memory block, and every message of recent_conversation_context
+ * the thread already got as user input. They follow the rules of the standing
+ * blocks: an identical copy, fresh enough to survive a compaction. An answer of
+ * the assistant is repeated once, because a compaction keeps user input only.
+ */
+export function isOwnChatJid(chatJid: string | undefined): boolean {
+  return chatJid?.startsWith('tg:local:') === true;
+}
+const OWN_CHAT_CONTEXT_TAGS = [
+  ...STANDING_CONTEXT_TAGS,
+  'structured_memory',
+] as const;
+const RECENT_CONTEXT_TAG = 'recent_conversation_context';
+const STANDING_MESSAGE_PREFIX = 'message:';
+/** The host offers at most 15 earlier messages a turn. */
+const MAX_STANDING_MESSAGES = 60;
+// The host escapes < > " in names, ids and texts (router.ts, formatMessages).
+const PROMPT_MESSAGE_RE = /^<message [^>\n]*\bid="([^"\n]+)"[^>\n]*>[^<]*<\/message>\n?/gm;
+
+function isStandingMessage(tag: string): boolean {
+  return tag.startsWith(STANDING_MESSAGE_PREFIX);
+}
+
+function standingMessagesIn(text: string): Map<string, string> {
+  const messages = new Map<string, string>();
+  for (const match of text.matchAll(PROMPT_MESSAGE_RE)) {
+    messages.set(
+      STANDING_MESSAGE_PREFIX + match[1],
+      standingBlockHash(match[0].trimEnd()),
+    );
+  }
+  return messages;
+}
+
+/** recent_conversation_context without the messages in `known`. */
+function withoutKnownMessages(prompt: string, known: ReadonlySet<string>): string {
+  return prompt.replace(standingBlockRegExp(RECENT_CONTEXT_TAG), (block) => {
+    let left = 0;
+    let removed = 0;
+    const rest = block.replace(PROMPT_MESSAGE_RE, (line, id: string) => {
+      if (known.has(STANDING_MESSAGE_PREFIX + id)) {
+        removed += 1;
+        return '';
+      }
+      left += 1;
+      return line;
+    });
+    if (removed === 0) return block;
+    const note = `${removed} earlier message(s) of this chat are already above in this conversation and are not repeated here.`;
+    return left === 0
+      ? `<${RECENT_CONTEXT_TAG}>\n${note}\n</${RECENT_CONTEXT_TAG}>`
+      : rest.replace('<messages>', () => `${note}\n<messages>`);
+  });
+}
+
 function standingBlockRegExp(tag: string): RegExp {
   return new RegExp(`<${tag}(?:\\s[^>]*)?>[\\s\\S]*?</${tag}>`);
 }
@@ -1460,11 +1518,12 @@ export function elideUnchangedStandingBlocks(
   maxBytes: number = STANDING_STUB_MAX_BYTES,
   // The kept-history bytes of this turn's attached images (L8).
   attachedBytes = 0,
+  ownChat = false,
 ): { prompt: string; blocks: Record<string, string>; elided: string[] } {
   const blocks: Record<string, string> = {};
   const found: Array<{ tag: string; text: string }> = [];
   const stubbed = new Set<string>();
-  for (const tag of STANDING_CONTEXT_TAGS) {
+  for (const tag of ownChat ? OWN_CHAT_CONTEXT_TAGS : STANDING_CONTEXT_TAGS) {
     const match = standingBlockRegExp(tag).exec(prompt);
     if (!match) continue;
     const hash = standingBlockHash(match[0]);
@@ -1472,12 +1531,24 @@ export function elideUnchangedStandingBlocks(
     found.push({ tag, text: match[0] });
     if (alreadySent?.[tag] === hash) stubbed.add(tag);
   }
+  if (ownChat) {
+    // Only the context may skip a message: one that is asked again after a
+    // failure stands among the new messages and always goes in full.
+    const context = standingBlockRegExp(RECENT_CONTEXT_TAG).exec(prompt)?.[0];
+    const earlier = standingMessagesIn(context ?? '');
+    for (const [tag, hash] of standingMessagesIn(prompt)) {
+      blocks[tag] = hash;
+      if (earlier.get(tag) === hash && alreadySent?.[tag] === hash) {
+        stubbed.add(tag);
+      }
+    }
+  }
   const render = (): string => {
     let out = prompt;
     for (const { tag, text } of found) {
       if (stubbed.has(tag)) out = out.replace(text, `<${tag} unchanged="true"/>`);
     }
-    return out;
+    return ownChat ? withoutKnownMessages(out, stubbed) : out;
   };
   let out = render();
   // A block sent in full makes the prompt bigger, so the others are checked
@@ -1499,7 +1570,7 @@ export function elideUnchangedStandingBlocks(
   return {
     prompt: out,
     blocks,
-    elided: STANDING_CONTEXT_TAGS.filter((tag) => stubbed.has(tag)),
+    elided: [...stubbed],
   };
 }
 
@@ -1567,11 +1638,18 @@ export interface StandingState {
  * bytes of the kept texts from the one with its copy to the newest. */
 export function standingStateAfterCompaction(
   retainedUserTexts: readonly string[],
+  ownChat = false,
 ): StandingState {
   const blocks: Record<string, string> = {};
   const holder: Record<string, number> = {};
   retainedUserTexts.forEach((text, index) => {
-    for (const tag of STANDING_CONTEXT_TAGS) {
+    if (ownChat) {
+      for (const [tag, hash] of standingMessagesIn(text)) {
+        blocks[tag] = hash;
+        holder[tag] = index;
+      }
+    }
+    for (const tag of ownChat ? OWN_CHAT_CONTEXT_TAGS : STANDING_CONTEXT_TAGS) {
       const block = lastStandingBlockIn(text, tag);
       if (block === undefined) continue;
       if (block === null) {
@@ -1651,6 +1729,15 @@ export function standingStateAfterTurn(input: {
     blocks[tag] = hash;
     bytes[tag] = input.inputBytes as number;
   }
+  // The oldest messages no longer appear in the context anyway.
+  Object.keys(blocks)
+    .filter(isStandingMessage)
+    .sort((a, b) => (bytes[a] ?? Infinity) - (bytes[b] ?? Infinity))
+    .slice(MAX_STANDING_MESSAGES)
+    .forEach((tag) => {
+      delete blocks[tag];
+      delete bytes[tag];
+    });
   return { blocks, bytes };
 }
 
@@ -3730,6 +3817,7 @@ export async function runCodexProviderLoop(
   // thread: that text must not sit in the owner's fully privileged thread for
   // the turns that follow (the host still shows it in recent history, as
   // data).
+  const ownChat = isOwnChatJid(containerInput.chatJid);
   const sharesChatThread =
     containerInput.isScheduledTask !== true &&
     containerInput.indirectOwnerContent !== true;
@@ -4001,7 +4089,7 @@ export async function runCodexProviderLoop(
     }
     let state: StandingState = { blocks: {}, bytes: {} };
     try {
-      state = standingStateAfterCompaction(retainedUserTexts);
+      state = standingStateAfterCompaction(retainedUserTexts, ownChat);
     } catch {
       /* unreadable: the thread counts as holding nothing, as before W29 */
     }
@@ -4011,7 +4099,7 @@ export async function runCodexProviderLoop(
       inputRecorded: info?.inputRecorded !== false,
     };
     log(
-      `Codex compacted thread ${running}${info?.inputRecorded === false ? ' before recording this turn\'s input' : ''}; standing blocks it still holds: ${Object.keys(state.blocks).join(', ') || 'none'}`,
+      `Codex compacted thread ${running}${info?.inputRecorded === false ? ' before recording this turn\'s input' : ''}; standing blocks it still holds: ${Object.keys(state.blocks).filter((tag) => !isStandingMessage(tag)).join(', ') || 'none'}`,
     );
     if (!sharesChatThread) return;
     try {
@@ -4359,6 +4447,7 @@ export async function runCodexProviderLoop(
         standingBytes,
         STANDING_STUB_MAX_BYTES,
         (turnOptions.config.imagePaths?.length ?? 0) * CODEX_KEPT_IMAGE_BYTES,
+        ownChat,
       );
       if (standing.prompt.length < contextualPrompt.length) {
         log(
@@ -4368,6 +4457,7 @@ export async function runCodexProviderLoop(
       const agedOut = threadId
         ? Object.keys(standing.blocks).filter(
             (tag) =>
+              !isStandingMessage(tag) &&
               standingSent?.[tag] === standing.blocks[tag] &&
               !standing.elided.includes(tag),
           )
@@ -4434,6 +4524,10 @@ export async function runCodexProviderLoop(
         freshStandingBlocks = elideUnchangedStandingBlocks(
           contextualFreshPrompt,
           undefined,
+          undefined,
+          undefined,
+          0,
+          ownChat,
         ).blocks;
         const staleAttempt = result;
         result = withEarlierAttemptAccounting(
