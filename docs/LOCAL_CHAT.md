@@ -15,15 +15,33 @@ The chat id uses the engine's `tg:<bot>:<chat>` form with the reserved bot id
 `local`, so memory, history, tasks and owner checks follow the same rules as
 for a named Telegram bot. Nothing is sent to Telegram.
 
-Whoever holds the key is the owner. Requests from web pages are refused: any
-request with an `Origin` header, or with a `Host` other than `127.0.0.1` or
-`localhost`, gets `403`.
+Whoever holds the key is the owner. Requests from other web pages are refused:
+any request with an `Origin` other than the server's own, or with a `Host`
+other than `127.0.0.1` or `localhost`, gets `403`.
 
 Use the socket where other apps share the loopback interface, as on Android:
 any app could take the port first and read the key. The engine creates the
 socket for its own user only (mode `0600`). Requests are the same HTTP. The
 path may be at most 103 bytes long. A socket left behind by a crash is
 replaced; a file or a socket in use is not.
+
+## Chat window
+
+The server also gives out a page with the chat (`packages/channel-local/web`),
+which `skoobi chat window` opens in the browser. The page itself holds no data
+and no key. It gets one like this:
+
+1. A client that has the key sends `POST /v1/window` and gets `{ ticket }`.
+   A ticket works once and for two minutes.
+2. The client opens `http://127.0.0.1:<port>/#<ticket>`.
+3. The page sends the ticket to `POST /v1/window/session`, the only request
+   under `/v1` that needs no key, and gets `{ key }`. It keeps this key in the
+   browser's storage and sends it as `Authorization: Bearer`.
+
+The window key opens the same requests as the instance key. It is derived from
+the instance key and stops working when that key changes. To sign out one
+browser, delete its site data for this address. The window needs a port: with
+`SKOOBI_LOCAL_CHAT_SOCKET` there is none for a browser to open.
 
 ## Questions and answers
 

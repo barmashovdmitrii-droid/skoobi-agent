@@ -14,6 +14,7 @@ import type { RegisteredGroup } from '@skoobi/core/types';
 import { localChatConfigFromEnv, type LocalChatAddress } from './config.js';
 import { LocalChannel } from './local-channel.js';
 import { LocalChatTranscript } from './transcript.js';
+import { WindowAccess } from './window.js';
 
 const TOKEN = 't'.repeat(43);
 const JID = 'tg:local:1';
@@ -467,6 +468,88 @@ describe('local chat access', () => {
       headers: { 'Content-Type': 'text/plain' },
     });
     expect(reply.status).toBe(415);
+  });
+});
+
+describe('local chat window', () => {
+  const NO_KEY = { Authorization: '' };
+  const bearer = (key: string) => ({ Authorization: `Bearer ${key}` });
+  const redeem = (ticket: unknown) =>
+    call('POST', '/v1/window/session', { body: { ticket }, headers: NO_KEY });
+  const newTicket = async () =>
+    (await call('POST', '/v1/window')).body.ticket as string;
+
+  afterEach(() => vi.useRealTimers());
+
+  it('gives its page to anyone on this computer, but only the listed files', async () => {
+    const page = await call('GET', '/', { headers: NO_KEY });
+    expect(page.status).toBe(200);
+    expect(page.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(page.raw.toString()).not.toContain(TOKEN);
+    const linked = [...page.raw.toString().matchAll(/(?:src|href)="(\/[^"]+)"/g)];
+    expect(linked.length).toBeGreaterThan(3);
+    for (const [, file] of linked) {
+      expect((await call('GET', file, { headers: NO_KEY })).status).toBe(200);
+    }
+    for (const other of ['/package.json', '/../package.json', '/constructor', '/v1/status']) {
+      expect((await call('GET', other, { headers: NO_KEY })).status).toBe(401);
+    }
+    expect((await call('GET', '/', { headers: { Host: 'example.invalid' } })).status).toBe(403);
+  });
+
+  it('trades a ticket for the window key once', async () => {
+    expect((await call('POST', '/v1/window', { headers: NO_KEY })).status).toBe(401);
+    const ticket = await newTicket();
+    const session = await redeem(ticket);
+    expect(session.status).toBe(200);
+    expect(session.body.key).not.toBe(TOKEN);
+    expect((await redeem(ticket)).status).toBe(401);
+    for (const bad of ['', 'x', undefined, { a: 1 }]) {
+      expect((await redeem(bad)).status).toBe(401);
+    }
+
+    const own = `http://127.0.0.1:${channel.port()}`;
+    const sent = await call('POST', '/v1/messages', {
+      body: { id: randomUUID(), text: 'привет из окна' },
+      headers: { ...bearer(session.body.key), Origin: own },
+    });
+    expect(sent.status).toBe(202);
+    for (const Origin of ['http://127.0.0.1:1', `http://localhost:${channel.port()}`]) {
+      const foreign = await call('GET', '/v1/messages', {
+        headers: { ...bearer(session.body.key), Origin },
+      });
+      expect(foreign.status).toBe(403);
+    }
+  });
+
+  it('refuses a late ticket', async () => {
+    const ticket = await newTicket();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 60 * 1000 });
+    expect((await redeem(ticket)).status).toBe(401);
+  });
+
+  it('opens from the command line with a link that signs the browser in', async () => {
+    const cli = '../../../bin/local-chat.js';
+    const { openChatWindow } = await import(/* @vite-ignore */ cli);
+    const open = vi.fn(async () => true);
+    const print = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await openChatWindow({ port: channel.port(), token: TOKEN }, open);
+      expect(JSON.stringify(print.mock.calls)).not.toContain(TOKEN);
+    } finally {
+      print.mockRestore();
+    }
+    const [url] = open.mock.calls[0] as unknown as [string];
+    expect((await redeem(new URL(url).hash.slice(1))).status).toBe(200);
+    await expect(
+      openChatWindow({ socketPath: '/run/chat.sock', token: TOKEN }, open),
+    ).rejects.toThrow('needs a port');
+  });
+
+  it('keeps the window key until the instance key changes', () => {
+    const key = new WindowAccess(TOKEN).key;
+    expect(new WindowAccess(TOKEN).key).toBe(key);
+    expect(new WindowAccess('u'.repeat(43)).key).not.toBe(key);
   });
 });
 
