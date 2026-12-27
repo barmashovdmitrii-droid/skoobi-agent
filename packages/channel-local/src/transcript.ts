@@ -135,6 +135,11 @@ export class LocalChatTranscript {
         WHERE NOT EXISTS (
           SELECT 1 FROM sqlite_sequence WHERE name = 'local_chat_messages'
         );
+      CREATE TABLE IF NOT EXISTS local_chat_history (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        revision INTEGER NOT NULL
+      );
+      INSERT OR IGNORE INTO local_chat_history (id, revision) VALUES (1, 0);
       CREATE TABLE IF NOT EXISTS local_chat_files (
         id TEXT PRIMARY KEY,
         -- NULL until the message it was uploaded for arrives.
@@ -393,11 +398,22 @@ export class LocalChatTranscript {
     return this.firstUnfinished(0) !== undefined || this.openTurn() !== undefined;
   }
 
+  /** A disconnected window must distinguish a clear from an ordinary restart. */
+  historyRevision(): number {
+    return this.db
+      .prepare('SELECT revision FROM local_chat_history WHERE id = 1')
+      .pluck()
+      .get() as number;
+  }
+
   /** Numbering goes on, so a client's cursor never points into new messages. */
   clear(): void {
     const files = this.db
       .transaction(() => {
         this.db.prepare('DELETE FROM local_chat_messages').run();
+        this.db
+          .prepare('UPDATE local_chat_history SET revision = revision + 1')
+          .run();
         return this.db
           .prepare('DELETE FROM local_chat_files RETURNING id')
           .pluck()

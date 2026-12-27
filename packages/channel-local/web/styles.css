@@ -137,6 +137,15 @@ svg {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@media (max-width: 380px) {
+  .top {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .top .quiet {
+    padding-inline: 6px;
+  }
+}
 .offline {
   margin: 0;
   padding: 8px 16px;

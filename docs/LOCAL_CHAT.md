@@ -109,7 +109,11 @@ so that a change between two requests is not missed.
 
 A message is
 `{ seq, id, role: "owner" | "assistant", text, created_at, state?, error?, reply_to?, files?: [{ id, name, size }] }`.
-`activity` is `{ version, working, progress, turns }`. `progress` is a short
+`activity` is `{ version, historyRevision, working, progress, turns }`.
+`historyRevision` changes only when the chat is cleared, not when the service
+restarts. When it changes, discard cached messages, quotes and uploads and
+read the newest page again. Memory and unsent draft text stay.
+`progress` is a short
 status text or `null`. `turns` lists `{ id, state, error? }` of all unfinished
 questions and the 20 latest ones, so a client learns about a change without
 reading old messages again. Errors are `{ "error": "<code>" }`.
@@ -132,7 +136,10 @@ A message with `private: true` is shown in the chat only and is never given to
 the model.
 
 `DELETE /v1/messages` clears the chat: its messages and files, and the engine's
-copy together with the Codex conversation. It returns `409 busy` while a
+copy together with the Codex conversation. The window sends the optional
+`?historyRevision=<number>` it is confirming. A delayed request from before
+another clear returns `409 history_changed` without deleting newer messages.
+It returns `409 busy` while a
 question is unfinished or a scheduled task runs; stop it first. Memory stays. So
 do scheduled tasks, the service logs, and the engine's event journal, which is
 append-only and also holds message texts.

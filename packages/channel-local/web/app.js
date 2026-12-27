@@ -70,6 +70,7 @@ const messages = new Map();
 const nodes = new Map();
 const turns = new Map();
 let activity;
+let historyRevision = null;
 let newestSeq = 0;
 let oldestSeq;
 let hasOlder = false;
@@ -573,22 +574,27 @@ $('memory-add').addEventListener('submit', async (event) => {
 
 // --- Clearing ---------------------------------------------------------------
 
-const otherWindows = new BroadcastChannel('skoobi-chat');
-otherWindows.addEventListener('message', () => readHistory().catch(() => {}));
-
 $('open-clear').addEventListener('click', () => {
   showError($('clear-error'), '');
   $('clear').showModal();
 });
 $('clear-confirm').addEventListener('click', async () => {
+  const started = epoch;
+  $('clear-confirm').disabled = true;
   try {
-    await call('DELETE', '/v1/messages');
-    otherWindows.postMessage('cleared');
-    $('clear').close();
-    await readHistory();
+    await call('DELETE', `/v1/messages?historyRevision=${historyRevision}`);
+    // The long poll may have seen the clear before this response.
+    if (started === epoch) resetHistory();
   } catch (err) {
+    if (started !== epoch) return;
+    if (err.code === 'history_changed') {
+      resetHistory();
+      return;
+    }
     const text = err.code === 'busy' ? texts.clearBusy : err instanceof ApiError ? texts.failed : texts.offline;
     showError($('clear-error'), text);
+  } finally {
+    $('clear-confirm').disabled = false;
   }
 });
 for (const node of document.querySelectorAll('[data-close]')) {
@@ -618,15 +624,40 @@ document.addEventListener('visibilitychange', () => {
   drawTitle();
 });
 
-async function readHistory() {
-  const page = await call('GET', `/v1/messages?limit=${PAGE}`);
+function resetHistory() {
+  // A confirmation in another window was for the previous chat.
+  $('clear').close();
   epoch += 1;
+  historyRevision = null;
+  $('open-clear').disabled = true;
+  activity = undefined;
+  newestSeq = 0;
+  oldestSeq = undefined;
+  hasOlder = false;
+  unread = 0;
   messages.clear();
   nodes.clear();
   turns.clear();
-  for (const url of blobUrls.values()) url.then(URL.revokeObjectURL, () => {});
+  for (const url of blobUrls.values()) url.then((value) => URL.revokeObjectURL(value), () => {});
   blobUrls.clear();
   setQuote(undefined);
+  if (attachments.length) {
+    attachments = [];
+    drawAttachments();
+    showError($('composer-error'), texts.attachAgain);
+  }
+  drawTitle();
+  drawWorking();
+  draw();
+  toEnd();
+}
+
+async function readHistory() {
+  const started = epoch;
+  const page = await call('GET', `/v1/messages?limit=${PAGE}`);
+  if (started !== epoch) return;
+  historyRevision = page.activity.historyRevision;
+  $('open-clear').disabled = false;
   newestSeq = page.messages.at(-1)?.seq ?? 0;
   oldestSeq = page.messages[0]?.seq;
   hasOlder = page.messages.length === PAGE;
@@ -639,10 +670,22 @@ async function follow() {
   for (;;) {
     const started = epoch;
     try {
+      if (historyRevision === null) {
+        await readHistory();
+        setOffline(false);
+        continue;
+      }
+      // Probe immediately on reconnect, even when there are no new messages.
+      const wait = activity ? WAIT_SECONDS : 0;
       const seen = activity ? `&activity=${encodeURIComponent(activity.version)}` : '';
-      const page = await call('GET', `/v1/messages?after=${newestSeq}&wait=${WAIT_SECONDS}${seen}`);
-      setOffline(false);
+      const page = await call('GET', `/v1/messages?after=${newestSeq}&wait=${wait}${seen}`);
       if (started !== epoch) continue;
+      setOffline(false);
+      // A clear in any browser invalidates both the cursor and pending uploads.
+      if (page.activity.historyRevision !== historyRevision) {
+        resetHistory();
+        continue;
+      }
       if (page.messages.length > 0) {
         newestSeq = page.messages.at(-1).seq;
         addMessages(page.messages);
@@ -709,6 +752,7 @@ async function start() {
     showGate();
     return;
   }
+  $('open-clear').disabled = true;
   $('chat').hidden = false;
   drawSend();
   for (;;) {

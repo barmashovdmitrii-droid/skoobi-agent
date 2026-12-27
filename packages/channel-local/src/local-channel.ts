@@ -425,6 +425,7 @@ export class LocalChannel implements Channel {
   private activity(): LocalChatActivity {
     return {
       version: `${this.bootId}.${this.revision}`,
+      historyRevision: this.options.transcript.historyRevision(),
       working: this.working,
       progress: this.progress?.text ?? null,
       turns: this.options.transcript.recentTurns(),
