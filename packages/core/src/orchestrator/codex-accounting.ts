@@ -680,6 +680,7 @@ export function mergeCodexTurnTelemetry(
   if (modelRequests > 0) out.modelRequests = modelRequests;
   for (const key of [
     'requestedServiceTier',
+    'requestedReasoningEffort',
     'serviceTier',
     'reasoningEffort',
     'accountUsedPercent',
@@ -925,7 +926,12 @@ export function describeCodexTurnSettings(
               ? ', fast dropped for quota'
               : ''
         })`;
-  const effort = codexTurn?.reasoningEffort ?? 'unknown';
+  const observedEffort = codexTurn?.reasoningEffort ?? 'unknown';
+  const askedEffort = codexTurn?.requestedReasoningEffort;
+  const effort =
+    askedEffort && askedEffort !== observedEffort
+      ? `${observedEffort} (asked ${askedEffort})`
+      : observedEffort;
   const used =
     codexTurn?.accountUsedPercent === undefined ||
     codexTurn.accountUsedPercent === null

@@ -584,6 +584,16 @@ describe('codexTurnTracePayload / describeCodexTurnSettings', () => {
         accountUsedPercent: 47,
       }),
     ).toBe('tier=priority (asked priority), effort=xhigh, used=47%');
+    // Codex did not report the effort, or ran with another one.
+    expect(
+      describeCodexTurnSettings({ requestedReasoningEffort: 'medium' }),
+    ).toBe('tier=unknown, effort=unknown (asked medium), used=?%');
+    expect(
+      describeCodexTurnSettings({
+        requestedReasoningEffort: 'medium',
+        reasoningEffort: 'medium',
+      }),
+    ).toBe('tier=unknown, effort=medium, used=?%');
     // A Claude turn, or a runner without CODEX_HOME: nothing is claimed.
     expect(codexTurnTracePayload(undefined)).toEqual({});
     expect(codexTurnTracePayload({})).toEqual({});

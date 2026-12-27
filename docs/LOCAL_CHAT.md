@@ -177,6 +177,15 @@ it came from, so the agent may still know it from the conversation. After the
 first deleted fact or project, notes are no longer added to questions by
 themselves; the agent still finds them by search.
 
+## Long conversations
+
+Each request to the model carries the whole conversation. When it has grown past
+about 50,000 tokens and the chat has been quiet for ten minutes, or past 75,000
+at any time, the next question starts a fresh conversation with the model. It
+gets the instructions, the memory, up to 40 recent messages (fewer if they are
+long) and up to 100 older short messages of the owner. Nothing is removed from
+the chat: the agent finds the rest with its history search.
+
 ## Not available yet
 
 - Voice messages from the owner.

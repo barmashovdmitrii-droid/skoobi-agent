@@ -80,6 +80,7 @@ describe('codex_thread_rotated reason', () => {
       'tier-changed',
       'stale',
       'resume-error',
+      'context-full',
     ]) {
       expect(codexThreadRotationReason(reason)).toBe(reason);
     }

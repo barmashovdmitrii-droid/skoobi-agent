@@ -17,6 +17,7 @@ import {
   CODEX_ACCOUNT_READING_MAX_AGE_MS,
   codexItemStillThinking,
   codexThreadContextFill,
+  codexThreadContextTokens,
   codexThreadNearCompaction,
   codexSubagentUsage,
   codexThreadTotalUsage,
@@ -423,6 +424,26 @@ describe('buildCodexTurnArgs', () => {
     expect(flag).toBeLessThan(args.indexOf('exec'));
     expect(CODEX_DISABLE_REQUEST_USER_INPUT).toBe(
       'tools.experimental_request_user_input={enabled=false}',
+    );
+  });
+
+  it('compacts by growth only, and only when asked to', () => {
+    const base = { cwd: '/g', finalOutputPath: '/tmp/f', model: 'gpt-5.6-sol' };
+    const args = buildCodexTurnArgs({
+      ...base,
+      config: { ...config, compactAfterTokens: 50_000 },
+    });
+    // Without the scope a thread above the limit is compacted before every
+    // request.
+    for (const flag of [
+      'model_auto_compact_token_limit=50000',
+      'model_auto_compact_token_limit_scope="body_after_prefix"',
+    ]) {
+      expect(args[args.indexOf(flag) - 1]).toBe('-c');
+      expect(args.indexOf(flag)).toBeLessThan(args.indexOf('exec'));
+    }
+    expect(buildCodexTurnArgs({ ...base, config }).join(' ')).not.toContain(
+      'auto_compact',
     );
   });
 
@@ -2266,6 +2287,8 @@ describe('runCodexExecTurn (fake codex binary)', () => {
     );
     expect(codexThreadContextFill(codexHome, 'th-fill')).toBeCloseTo(0.774, 2);
     expect(codexThreadNearCompaction(codexHome, 'th-fill')).toBe(true);
+    expect(codexThreadContextTokens(codexHome, 'th-fill')).toBe(200_000);
+    expect(codexThreadContextTokens(codexHome, 'th-missing')).toBeNull();
     expect(codexThreadContextFill(codexHome, 'th-missing')).toBeNull();
     expect(codexThreadNearCompaction(codexHome, undefined)).toBe(false);
   });

@@ -32,12 +32,13 @@ export function prependRecentConversationContext(
   prompt: string,
   recentMessages: NewMessage[],
   timezone: string,
-  opts: { anonymizeSenderNames?: boolean } = {},
+  opts: { anonymizeSenderNames?: boolean; note?: string } = {},
 ): string {
   if (recentMessages.length === 0) return prompt;
   return [
     '<recent_conversation_context>',
     'Previous messages from this same chat only. Use for continuity; answer the new messages below.',
+    ...(opts.note ? [opts.note] : []),
     formatMessages(recentMessages, timezone, opts),
     '</recent_conversation_context>',
     '',

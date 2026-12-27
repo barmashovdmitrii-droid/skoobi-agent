@@ -27,6 +27,10 @@ import {
   deferredResultDraft,
   elideUnchangedStandingBlocks,
   isOwnChatJid,
+  OWN_CHAT_IDLE_CONTEXT_TOKENS,
+  OWN_CHAT_IDLE_MS,
+  OWN_CHAT_MAX_CONTEXT_TOKENS,
+  ownChatContextFull,
   FOLLOW_UP_CONTINUATION_NOTE,
   followUpContinuationNote,
   interimProgressSuppressedOnRetry,
@@ -1496,6 +1500,26 @@ describe('CLAUDE.md in the codex preamble (C25)', () => {
   });
 });
 
+describe('ownChatContextFull', () => {
+  const now = Date.parse('2026-12-28T01:00:00Z');
+  const quiet = now - OWN_CHAT_IDLE_MS;
+
+  it('leaves a long thread only after a pause', () => {
+    expect(ownChatContextFull(OWN_CHAT_IDLE_CONTEXT_TOKENS, quiet, now)).toBe(true);
+    expect(ownChatContextFull(OWN_CHAT_IDLE_CONTEXT_TOKENS, quiet + 1, now)).toBe(false);
+    expect(ownChatContextFull(OWN_CHAT_IDLE_CONTEXT_TOKENS - 1, 0, now)).toBe(false);
+  });
+
+  it('leaves a very long thread in any case', () => {
+    expect(ownChatContextFull(OWN_CHAT_MAX_CONTEXT_TOKENS, now, now)).toBe(true);
+  });
+
+  it('keeps the thread when nothing is known about it', () => {
+    expect(ownChatContextFull(null, 0, now)).toBe(false);
+    expect(ownChatContextFull(OWN_CHAT_IDLE_CONTEXT_TOKENS, undefined, now)).toBe(false);
+  });
+});
+
 describe('codexRolloutStat', () => {
   it('finds the rollout by thread id and reports size and last write', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-stat-'));
@@ -1881,10 +1905,10 @@ describe('own chat: messages and structured memory are sent once', () => {
 
   it('remembers a bounded number of messages', () => {
     let state = after(turn([], [line('0')]));
-    for (let i = 1; i < 100; i += 1) state = after(turn([], [line(String(i))]), state, 10);
+    for (let i = 1; i < 300; i += 1) state = after(turn([], [line(String(i))]), state, 10);
     const ids = Object.keys(state.blocks).filter((tag) => tag.startsWith('message:'));
-    expect(ids).toHaveLength(60);
-    expect(ids).toContain('message:99');
+    expect(ids).toHaveLength(200);
+    expect(ids).toContain('message:299');
   });
 
   it('changes nothing in other chats', () => {

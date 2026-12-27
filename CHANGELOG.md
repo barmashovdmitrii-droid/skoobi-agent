@@ -6,6 +6,8 @@ All notable public changes to Skoobi Agent are documented here.
 
 - The chat on this device has a window: `skoobi chat window` opens it in the browser. It shows the history and the state of each question, sends and shows files, stops a question, quotes messages, clears the chat, and lets the owner see and correct the memory. It is served by the same local service on 127.0.0.1, in English or Russian.
 - The chat on this device uses fewer tokens. Messages and the memory summary that the conversation already holds are no longer sent again with each question. Screen and Codex Desktop tools are left out, in every chat, when their helper is not set up: they could only fail.
+- A long conversation in this chat no longer makes every answer dearer. Past about 50,000 tokens, and after ten quiet minutes, the next question starts a fresh conversation with the model; at 75,000 it does so at once. It carries over the instructions, the memory and up to 40 recent messages and the owner's older short ones; the rest stays in the history search. Inside one long task the conversation is compacted after 50,000 new tokens.
+- The service log shows the input tokens taken from the provider's cache apart from the rest, and the reasoning effort that was asked for when Codex does not report it.
 - In the chat on this device, a fact the owner once asked to forget can be remembered again with «Запомни …» and the fact itself. It used to be refused unless the message named the internal key of the record. A forgotten fact still cannot come back from the history.
 
 ## 2.10.0
