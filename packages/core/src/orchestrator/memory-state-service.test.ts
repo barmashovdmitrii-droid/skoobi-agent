@@ -707,8 +707,92 @@ describe('authenticated structured-memory IPC boundary', () => {
           },
           cap,
         );
-      return { save, forget };
+      const remember = (
+        text: string,
+        key: string,
+        value: string,
+        expectedRevision = 2,
+        source = say(text),
+      ) =>
+        call(
+          {
+            action: 'mutate',
+            operation: {
+              kind: 'fact_upsert',
+              operationId: `remember-by-text-${++step}`,
+              expectedRevision,
+              projectKey: null,
+              key,
+              value,
+            },
+            source,
+          },
+          cap,
+        );
+      return { save, forget, remember, say };
     }
+
+    describe('remembering a forgotten fact again', () => {
+      const forgotten = (jid = localJid, sender = localOwner) => {
+        const chat = openChat(jid, sender);
+        chat.save('test-word', 'Тестовое слово КЛЁН-73');
+        return chat;
+      };
+      const local = () => {
+        const chat = forgotten();
+        expect(chat.forget('Забудь про моё тестовое слово', 'test-word').ok).toBe(true);
+        return chat;
+      };
+      it.each([
+        ['Запомни: моё тестовое слово ЯСЕНЬ-60', 'Тестовое слово владельца: ЯСЕНЬ-60'],
+        ['Запомни, пожалуйста, что моё тестовое слово — ЯСЕНЬ-60.', 'Моё тестовое слово — ЯСЕНЬ-60'],
+        ['[Voice: Запомни мое тестовое слово ясень 60]', 'Тестовое слово: ясень 60'],
+        ['Remember: my test word is ASH-60', "The owner's test word is ASH-60"],
+        ['Запомни: тестовое слово не КЛЁН-73, а ЯСЕНЬ-60', 'Тестовое слово ЯСЕНЬ-60, не КЛЁН-73'],
+        ['Сохрани в память: тестовое слово ЯСЕНЬ-60', 'Тестовое слово ЯСЕНЬ-60'],
+      ])('accepts «%s»', (text, value) => {
+        expect(local().remember(text, 'test-word', value)).toMatchObject({
+          ok: true,
+          data: { record: { key: 'test-word', value } },
+        });
+      });
+      it.each([
+        // The value comes from the history, not from this request.
+        ['Запомни снова моё тестовое слово', 'Тестовое слово КЛЁН-73'],
+        ['Запомни то, что я говорил', 'Тестовое слово КЛЁН-73'],
+        ['Запомни: моё тестовое слово ЯСЕНЬ-60', 'Тестовое слово КЛЁН-73'],
+        ['Какое у меня тестовое слово? КЛЁН-73?', 'Тестовое слово КЛЁН-73'],
+        ['Не запоминай: тестовое слово КЛЁН-73', 'Тестовое слово КЛЁН-73'],
+        ['Я писал: запомни тестовое слово КЛЁН-73', 'Тестовое слово КЛЁН-73'],
+        ['Запомни тестовое слово КЛЁН-73. Нет, не надо.', 'Тестовое слово КЛЁН-73'],
+        ['Сохрани файл тестовое слово КЛЁН-73', 'Тестовое слово КЛЁН-73'],
+        ['Запомни: моё тестовое слово', 'владелец'],
+      ])('refuses «%s» with «%s»', (text, value) => {
+        const refused = local().remember(text, 'test-word', value);
+        expect(refused).toMatchObject({ ok: false, error: 'forgotten' });
+        expect(refused.hint).toContain('«Запомни …»');
+      });
+      it('refuses an older request, also one made before the fact was forgotten', () => {
+        const chat = forgotten();
+        const old = chat.say('Запомни: тестовое слово КЛЁН-73');
+        expect(chat.forget('Забудь про моё тестовое слово', 'test-word').ok).toBe(true);
+        expect(chat.remember('', 'test-word', 'Тестовое слово КЛЁН-73', 2, old).ok).toBe(false);
+        const later = chat.say('Запомни: тестовое слово ЯСЕНЬ-60');
+        chat.say('Привет');
+        expect(
+          chat.remember('', 'test-word', 'Тестовое слово ЯСЕНЬ-60', 2, later),
+        ).toMatchObject({ ok: false, error: 'forgotten' });
+      });
+      it('keeps asking for the key outside the app\'s own chat', () => {
+        const chat = forgotten(chatJid, identity);
+        expect(chat.forget('Забудь test-word', 'test-word').ok).toBe(true);
+        const text = 'Запомни: тестовое слово ЯСЕНЬ-60';
+        const refused = chat.remember(text, 'test-word', 'Тестовое слово ЯСЕНЬ-60');
+        expect(refused).toMatchObject({ ok: false, error: 'forgotten' });
+        expect(refused.hint).toBeUndefined();
+        expect(chat.remember('Запомни test-word: ЯСЕНЬ-60', 'test-word', 'ЯСЕНЬ-60').ok).toBe(true);
+      });
+    });
 
     it.each([
       'Забудь про кошку',

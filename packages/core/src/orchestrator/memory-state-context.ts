@@ -317,7 +317,7 @@ export function buildStructuredMemoryContext(
     add('forgotten_memory', {
       autoLegacyRecallDisabled: true,
       count: listing.tombstones.length,
-      rule: 'Do not recreate forgotten records from old notes/history or under another key. Raw history/files are not erased; a newer explicit direct request is required to remember again.',
+      rule: 'Do not recreate forgotten records from old notes/history or under another key. Raw history/files are not erased; a newer explicit direct request is required to remember again; one that states the fact is enough, so save it then.',
     });
   const independentDecisions = selected
     ? relevantFacts.filter(f => f.projectKey === selected.projectKey && f.factType === 'decision') : [];
