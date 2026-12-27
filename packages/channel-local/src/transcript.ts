@@ -2,11 +2,22 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 
+import type { ChannelTurnError } from '@skoobi/shared/channel-types';
 import type Database from 'better-sqlite3';
 
 export interface LocalChatFile {
   name: string;
   size: number;
+}
+
+/** `queued` with an error: the engine keeps the question and tries again. */
+export type LocalChatTurnState = 'queued' | 'running' | 'done' | 'failed';
+export type LocalChatTurnError = ChannelTurnError | 'stopped';
+
+export interface LocalChatTurn {
+  id: string;
+  state: LocalChatTurnState;
+  error?: LocalChatTurnError;
 }
 
 export interface LocalChatMessage {
@@ -16,6 +27,11 @@ export interface LocalChatMessage {
   role: 'owner' | 'assistant';
   text: string;
   created_at: string;
+  /** Questions only: what became of them. */
+  state?: LocalChatTurnState;
+  error?: LocalChatTurnError;
+  /** Answers only: the question they came with. */
+  reply_to?: string;
   file?: LocalChatFile;
 }
 
@@ -27,7 +43,14 @@ interface Row {
   created_at: string;
   file_name: string | null;
   file_size: number | null;
+  state: LocalChatTurnState | null;
+  error: LocalChatTurnError | null;
+  reply_to: string | null;
 }
+
+const UNFINISHED = "state IN ('queued', 'running')";
+/** Finished questions reported next to the unfinished ones. */
+const RECENT_TURNS = 20;
 
 function toMessage(row: Row): LocalChatMessage {
   return {
@@ -36,6 +59,9 @@ function toMessage(row: Row): LocalChatMessage {
     role: row.role,
     text: row.text,
     created_at: row.created_at,
+    ...(row.state === null ? {} : { state: row.state }),
+    ...(row.error === null ? {} : { error: row.error }),
+    ...(row.reply_to === null ? {} : { reply_to: row.reply_to }),
     ...(row.file_name === null
       ? {}
       : { file: { name: row.file_name, size: row.file_size ?? 0 } }),
@@ -61,20 +87,27 @@ export class LocalChatTranscript {
         text TEXT NOT NULL,
         created_at TEXT NOT NULL,
         file_name TEXT,
-        file_size INTEGER
-      )
+        file_size INTEGER,
+        state TEXT CHECK (state IN ('queued', 'running', 'done', 'failed')),
+        error TEXT,
+        reply_to TEXT,
+        -- 1 once the engine has the question; it gets them one at a time.
+        handed_over INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS local_chat_unfinished
+        ON local_chat_messages (seq) WHERE state IN ('queued', 'running');
     `);
   }
 
   /**
-   * Accept one message from the owner. `deliver` hands it to the engine in the
-   * same transaction, so a message is either in both places or in neither, and
-   * a client may safely repeat a request whose answer it never saw.
+   * Store one message from the owner. `deliver` runs in the same transaction,
+   * so a message is never half accepted, and a client may safely repeat a
+   * request whose answer it never saw.
    */
   acceptOwnerMessage(
     id: string,
     text: string,
-    deliver: (createdAt: string) => void,
+    deliver: () => void,
   ): { outcome: 'accepted' | 'duplicate' | 'conflict'; seq: number } {
     return this.db
       .transaction(() => {
@@ -88,25 +121,80 @@ export class LocalChatTranscript {
             seq: existing.seq,
           };
         }
-        const createdAt = new Date().toISOString();
-        const seq = this.insert({ id, role: 'owner', text, createdAt });
-        deliver(createdAt);
+        const seq = this.insert({ id, role: 'owner', text, state: 'queued' });
+        deliver();
         return { outcome: 'accepted' as const, seq };
       })
       .immediate();
   }
 
-  addAssistantMessage(text: string): void {
-    this.insert({
-      id: randomUUID(),
-      role: 'assistant',
-      text,
-      createdAt: new Date().toISOString(),
-    });
+  /** The question the engine has now. */
+  openTurn(): LocalChatMessage | undefined {
+    return this.firstUnfinished(1);
+  }
+
+  /** Give the engine a question: the named one, or the oldest that waits. */
+  handOver(deliver: (question: LocalChatMessage) => void, id?: string): void {
+    this.db
+      .transaction(() => {
+        const question =
+          id === undefined ? this.firstUnfinished(0) : this.question(id);
+        if (!question) return;
+        this.db
+          .prepare('UPDATE local_chat_messages SET handed_over = 1 WHERE id = ?')
+          .run(question.id);
+        deliver(question);
+      })
+      .immediate();
+  }
+
+  question(id: string): LocalChatMessage | undefined {
+    const row = this.db
+      .prepare("SELECT * FROM local_chat_messages WHERE id = ? AND role = 'owner'")
+      .get(id) as Row | undefined;
+    return row && toMessage(row);
+  }
+
+  setTurn(id: string, state: LocalChatTurnState, error?: LocalChatTurnError): void {
+    this.db
+      .prepare('UPDATE local_chat_messages SET state = ?, error = ? WHERE id = ?')
+      .run(state, error ?? null, id);
+  }
+
+  /** Questions the engine has not seen are dropped by a «стоп». */
+  stopWaitingTurns(): void {
+    this.db
+      .prepare(
+        `UPDATE local_chat_messages SET state = 'failed', error = 'stopped'
+         WHERE ${UNFINISHED} AND handed_over = 0`,
+      )
+      .run();
+  }
+
+  /** Everything unfinished and the latest finished questions, oldest first. */
+  recentTurns(): LocalChatTurn[] {
+    return this.db
+      .prepare(
+        `SELECT id, state, error FROM local_chat_messages
+         WHERE ${UNFINISHED} OR seq IN (
+           SELECT seq FROM local_chat_messages WHERE state IS NOT NULL
+           ORDER BY seq DESC LIMIT ${RECENT_TURNS}
+         )
+         ORDER BY seq`,
+      )
+      .all()
+      .map((row) => {
+        const { id, state, error } = row as LocalChatTurn & { error: Row['error'] };
+        return { id, state, ...(error === null ? {} : { error }) };
+      });
+  }
+
+  addAssistantMessage(text: string, replyTo?: string): void {
+    this.insert({ id: randomUUID(), role: 'assistant', text, replyTo });
   }
 
   /** Copies the file: the router deletes its own copy right after the send. */
-  addAssistantFile(sourcePath: string, caption = ''): void {
+  addAssistantFile(sourcePath: string, caption = '', replyTo?: string): void {
     fs.mkdirSync(this.filesDir, { recursive: true, mode: 0o700 });
     const id = randomUUID();
     const target = this.filePath(id);
@@ -117,7 +205,7 @@ export class LocalChatTranscript {
         id,
         role: 'assistant',
         text: caption,
-        createdAt: new Date().toISOString(),
+        replyTo,
         file: {
           name: path.basename(sourcePath),
           size: fs.statSync(target).size,
@@ -172,25 +260,39 @@ export class LocalChatTranscript {
     return path.join(this.filesDir, id);
   }
 
+  private firstUnfinished(handedOver: 0 | 1): LocalChatMessage | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM local_chat_messages
+         WHERE ${UNFINISHED} AND handed_over = ? ORDER BY seq LIMIT 1`,
+      )
+      .get(handedOver) as Row | undefined;
+    return row && toMessage(row);
+  }
+
   private insert(message: {
     id: string;
     role: Row['role'];
     text: string;
-    createdAt: string;
+    state?: LocalChatTurnState;
+    replyTo?: string;
     file?: LocalChatFile;
   }): number {
     const result = this.db
       .prepare(
-        `INSERT INTO local_chat_messages (id, role, text, created_at, file_name, file_size)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO local_chat_messages
+           (id, role, text, created_at, file_name, file_size, state, reply_to)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         message.id,
         message.role,
         message.text,
-        message.createdAt,
+        new Date().toISOString(),
         message.file?.name ?? null,
         message.file?.size ?? null,
+        message.state ?? null,
+        message.replyTo ?? null,
       );
     return Number(result.lastInsertRowid);
   }

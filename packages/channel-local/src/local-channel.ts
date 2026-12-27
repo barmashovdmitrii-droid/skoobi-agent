@@ -1,10 +1,15 @@
 import { randomUUID } from 'crypto';
+import fs from 'fs';
 import type { Server } from 'http';
-import type { AddressInfo } from 'net';
+import net, { type AddressInfo } from 'net';
+import path from 'path';
 
 import type { RegisteredGroup } from '@skoobi/core/types';
 import type {
   Channel,
+  ChannelTurnControl,
+  ChannelTurnEnd,
+  ChannelTurns,
   OnChatMetadata,
   OnInboundMessage,
   SendMessageOptions,
@@ -15,22 +20,28 @@ import {
   LOCAL_OWNER_ID,
   LOCAL_OWNER_JID,
   isLocalOwnerJid,
+  localMessageId,
 } from '@skoobi/shared/local-chat';
 import { logger } from '@skoobi/shared/logger';
 import { createTelegramSenderIdentity } from '@skoobi/shared/telegram-identity';
 
+import type { LocalChatAddress } from './config.js';
 import {
   createLocalChatServer,
   type LocalChatActivity,
   type LocalChatBackend,
 } from './server.js';
-import type { LocalChatTranscript } from './transcript.js';
+import type {
+  LocalChatMessage,
+  LocalChatTranscript,
+  LocalChatTurn,
+} from './transcript.js';
 
 const HOST = '127.0.0.1';
-const BIND_RETRY_MS = 5_000;
+const RETRY_MS = 5_000;
 
 export interface LocalChannelOptions {
-  port: number;
+  address: LocalChatAddress;
   token: string;
   assistantName: string;
   transcript: LocalChatTranscript;
@@ -38,16 +49,52 @@ export interface LocalChannelOptions {
   onChatMetadata: OnChatMetadata;
   registeredGroups: () => Record<string, RegisteredGroup>;
   registerGroup: (jid: string, group: RegisteredGroup) => void;
+  turnControl: ChannelTurnControl;
+}
+
+/** Free a socket path left behind by a crash; never one that is in use. */
+async function removeStaleSocket(socketPath: string): Promise<void> {
+  const stat = fs.lstatSync(socketPath, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isSocket()) throw new Error('The local chat socket path is a file');
+  const inUse = await new Promise<boolean>((resolve) => {
+    const probe = net.connect(socketPath);
+    probe.once('connect', () => {
+      probe.destroy();
+      resolve(true);
+    });
+    probe.once('error', () => resolve(false));
+  });
+  if (inUse) throw new Error('The local chat socket is in use');
+  fs.unlinkSync(socketPath);
 }
 
 /** The owner's chat on this device: whoever holds the instance token is the owner. */
 export class LocalChannel implements Channel {
   readonly name = 'local';
 
+  /** The engine gets one question at a time, so every answer has an owner. */
+  readonly turns: ChannelTurns = {
+    open: (jid) => {
+      const question = this.ownsJid(jid) && this.options.transcript.openTurn();
+      return question ? localMessageId(question.id) : undefined;
+    },
+    started: (jid) => {
+      const question = this.ownsJid(jid) && this.options.transcript.openTurn();
+      if (!question) return;
+      this.options.transcript.setTurn(question.id, 'running');
+      this.activityChanged();
+    },
+    ended: (jid, end) => {
+      if (this.ownsJid(jid)) this.turnEnded(end);
+    },
+  };
+
   private server: Server | undefined;
   private listening = false;
   private stopped = false;
   private bindRetry: NodeJS.Timeout | undefined;
+  private handOverRetry: NodeJS.Timeout | undefined;
   private readonly listeners = new Set<() => void>();
 
   // Versions of another process must not look current after a restart.
@@ -61,6 +108,10 @@ export class LocalChannel implements Channel {
   async connect(): Promise<void> {
     this.ensureRegistered();
     this.stopped = false;
+    // A turn cut off by a restart is the engine's to run again.
+    const interrupted = this.options.transcript.openTurn();
+    if (interrupted) this.options.transcript.setTurn(interrupted.id, 'queued');
+    this.handOverNext();
     try {
       await this.listen();
     } catch (err) {
@@ -79,13 +130,15 @@ export class LocalChannel implements Channel {
 
   /** The bound port; differs from the configured one only when that is 0. */
   port(): number | undefined {
-    return (this.server?.address() as AddressInfo | null | undefined)?.port;
+    const address = this.server?.address();
+    return (address as AddressInfo | undefined)?.port;
   }
 
   async disconnect(): Promise<void> {
     this.stopped = true;
     this.listening = false;
     clearTimeout(this.bindRetry);
+    clearTimeout(this.handOverRetry);
     const server = this.server;
     this.server = undefined;
     if (!server) return;
@@ -106,7 +159,7 @@ export class LocalChannel implements Channel {
     if (options?.canSend && !options.canSend()) {
       throw new Error('Local chat message is no longer current');
     }
-    this.options.transcript.addAssistantMessage(text);
+    this.options.transcript.addAssistantMessage(text, this.runningTurnId());
     this.notify();
   }
 
@@ -120,7 +173,11 @@ export class LocalChannel implements Channel {
     caption?: string,
   ): Promise<void> {
     this.assertOwns(jid);
-    this.options.transcript.addAssistantFile(filePath, caption);
+    this.options.transcript.addAssistantFile(
+      filePath,
+      caption,
+      this.runningTurnId(),
+    );
     this.notify();
   }
 
@@ -185,29 +242,102 @@ export class LocalChannel implements Channel {
   }
 
   private accept(id: string, text: string): ReturnType<LocalChatBackend['accept']> {
-    const result = this.options.transcript.acceptOwnerMessage(
-      id,
-      text,
-      (createdAt) =>
-        this.options.onMessage(LOCAL_OWNER_JID, {
-          id: `local-${id}`,
-          chat_jid: LOCAL_OWNER_JID,
-          sender: LOCAL_OWNER_ID,
-          sender_name: 'Owner',
-          content: text,
-          timestamp: createdAt,
-          sender_identity: {
-            ...createTelegramSenderIdentity({
-              chatId: LOCAL_OWNER_ID,
-              fromId: LOCAL_OWNER_ID,
-              botId: LOCAL_BOT_ID,
-            }),
-            telegram_message_origin: 'direct',
-          },
-        }),
-    );
-    if (result.outcome === 'accepted') this.notify();
+    const { transcript, turnControl } = this.options;
+    const isStop = turnControl.isStopText(text);
+    const waiting = transcript.openTurn();
+    const result = transcript.acceptOwnerMessage(id, text, () => {
+      if (isStop) {
+        // The engine answers it past the question it is busy with.
+        transcript.setTurn(id, 'done');
+        transcript.stopWaitingTurns();
+        transcript.handOver((message) => this.deliver(message), id);
+      } else if (!waiting) {
+        transcript.handOver((message) => this.deliver(message));
+      }
+    });
+    if (result.outcome === 'accepted') {
+      // As in any chat, writing again is a reason to retry what is on hold.
+      if (!isStop && waiting?.state === 'queued') {
+        turnControl.retry(LOCAL_OWNER_JID);
+      }
+      this.activityChanged();
+    }
     return result;
+  }
+
+  private stop(id: string): LocalChatTurn | undefined {
+    const { transcript, turnControl } = this.options;
+    const question = transcript.question(id);
+    if (!question) return undefined;
+    if (transcript.openTurn()?.id === id) {
+      turnControl.stop(LOCAL_OWNER_JID);
+    } else if (question.state === 'queued') {
+      transcript.setTurn(id, 'failed', 'stopped');
+      this.activityChanged();
+    }
+    return transcript.recentTurns().find((turn) => turn.id === id) ?? {
+      id,
+      state: question.state ?? 'done',
+      ...(question.error ? { error: question.error } : {}),
+    };
+  }
+
+  private deliver(question: LocalChatMessage): void {
+    this.options.onMessage(LOCAL_OWNER_JID, {
+      id: localMessageId(question.id),
+      chat_jid: LOCAL_OWNER_JID,
+      sender: LOCAL_OWNER_ID,
+      sender_name: 'Owner',
+      content: question.text,
+      timestamp: question.created_at,
+      sender_identity: {
+        ...createTelegramSenderIdentity({
+          chatId: LOCAL_OWNER_ID,
+          fromId: LOCAL_OWNER_ID,
+          botId: LOCAL_BOT_ID,
+        }),
+        telegram_message_origin: 'direct',
+      },
+    });
+  }
+
+  private turnEnded(end: ChannelTurnEnd): void {
+    const { transcript } = this.options;
+    const question = transcript.openTurn();
+    if (!question) return;
+    if (end.state === 'waiting') {
+      transcript.setTurn(question.id, 'queued', end.error);
+    } else if (end.state === 'stopped') {
+      transcript.setTurn(question.id, 'failed', 'stopped');
+    } else {
+      transcript.setTurn(
+        question.id,
+        end.state,
+        end.state === 'failed' ? end.error : undefined,
+      );
+    }
+    this.working = false;
+    this.progress = undefined;
+    this.activityChanged();
+    this.handOverNext();
+  }
+
+  private handOverNext(): void {
+    const { transcript } = this.options;
+    clearTimeout(this.handOverRetry);
+    if (this.stopped || transcript.openTurn()) return;
+    try {
+      transcript.handOver((message) => this.deliver(message));
+    } catch (err) {
+      logger.error({ err }, 'The next local chat question was not handed over');
+      this.handOverRetry = setTimeout(() => this.handOverNext(), RETRY_MS);
+      this.handOverRetry.unref();
+    }
+  }
+
+  private runningTurnId(): string | undefined {
+    const question = this.options.transcript.openTurn();
+    return question?.state === 'running' ? question.id : undefined;
   }
 
   private activity(): LocalChatActivity {
@@ -215,14 +345,20 @@ export class LocalChannel implements Channel {
       version: `${this.bootId}.${this.revision}`,
       working: this.working,
       progress: this.progress?.text ?? null,
+      turns: this.options.transcript.recentTurns(),
     };
   }
 
   private async listen(): Promise<void> {
-    const { transcript } = this.options;
+    const { transcript, address } = this.options;
+    if ('socketPath' in address) {
+      fs.mkdirSync(path.dirname(address.socketPath), { recursive: true, mode: 0o700 });
+      await removeStaleSocket(address.socketPath);
+    }
     const server = createLocalChatServer(this.options.token, {
       assistantName: this.options.assistantName,
       accept: (id, text) => this.accept(id, text),
+      stop: (id) => this.stop(id),
       after: (seq, limit) => transcript.after(seq, limit),
       before: (seq, limit) => transcript.before(seq, limit),
       file: (id) => transcript.file(id),
@@ -234,11 +370,14 @@ export class LocalChannel implements Channel {
     });
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
-      server.listen(this.options.port, HOST, () => {
+      server.once('listening', () => {
         server.off('error', reject);
         resolve();
       });
+      if ('port' in address) server.listen(address.port, HOST);
+      else server.listen(address.socketPath);
     });
+    if ('socketPath' in address) fs.chmodSync(address.socketPath, 0o600);
     server.on('error', (err) => logger.error({ err }, 'Local chat server error'));
     if (this.stopped) {
       server.close();
@@ -246,18 +385,18 @@ export class LocalChannel implements Channel {
     }
     this.server = server;
     this.listening = true;
-    logger.info({ port: this.port() }, 'Local chat is listening on 127.0.0.1');
+    logger.info({ address }, 'Local chat is listening on this device');
   }
 
-  /** The port can still be held by the previous process during a restart. */
+  /** The address can still be held by the previous process during a restart. */
   private scheduleBindRetry(): void {
     if (this.stopped) return;
     this.bindRetry = setTimeout(() => {
       this.listen().catch((err: unknown) => {
-        logger.warn({ err }, 'Local chat port is still unavailable');
+        logger.warn({ err }, 'Local chat address is still unavailable');
         this.scheduleBindRetry();
       });
-    }, BIND_RETRY_MS);
+    }, RETRY_MS);
     this.bindRetry.unref();
   }
 

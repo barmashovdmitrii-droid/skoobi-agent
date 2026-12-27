@@ -61,6 +61,8 @@ import {
 } from './config.js';
 import { readEnvFile } from './env.js';
 import { startCredentialProxy } from './credential-proxy.js';
+import { ChatTurnNotes, chatTurnError } from './chat-turns.js';
+import { localTurnId } from '@skoobi/shared/local-chat';
 import {
   codexLoginFingerprint,
   holdPreStartFailure,
@@ -4986,6 +4988,7 @@ const activeCodexControlRunIds = new Map<string, string>();
 // wait for a fresh run instead of being piped into the long image turn, whose
 // stdout is intentionally suppressed until host delivery completes.
 const activeImageGenerationChats = new Set<string>();
+const chatTurnNotes = new ChatTurnNotes();
 // The current run of the chat left image messages for a turn of their own
 // (sequentialImageMessageBatch); processGroupMessages queues them at its end.
 const deferredImageTailChats = new Set<string>();
@@ -7393,6 +7396,9 @@ async function maybeHandleCodexDesktopStopCommand(input: {
     : 0;
   const revokedCodexControlRunId = activeCodexControlRunIds.get(input.chatJid);
 
+  if (findChannel(channels, input.chatJid)?.turns?.open(input.chatJid)) {
+    chatTurnNotes.stopped(input.chatJid);
+  }
   const cancelledRun =
     input.chatRunActive === false
       ? { active: false, signaled: false, taskContainerProtected: false }
@@ -8283,6 +8289,7 @@ export async function processGroupMessages(
   let completed = false;
   // Set only by THIS run, right before it asks the queue for a rerun.
   quietRetryChats.delete(chatJid);
+  beginChatTurn(chatJid);
   try {
     completed = await withTelegramEditTurn(chatJid, () =>
       withOperationTraceRun(chatJid, () => processGroupMessagesInner(chatJid, router)));
@@ -8317,6 +8324,90 @@ export async function processGroupMessages(
       queue.enqueueMessageCheck(chatJid);
     }
   }
+}
+
+function beginChatTurn(chatJid: string): void {
+  chatTurnNotes.reset(chatJid);
+  findChannel(channels, chatJid)?.turns?.started(chatJid);
+}
+
+/**
+ * Tell a channel that follows turns what became of the message it handed over.
+ * A turn the engine gave up on, or the person stopped, is never read again.
+ */
+function settleOpenChatTurn(
+  chatJid: string,
+  run: { cancelled: boolean; gaveUp: boolean },
+): void {
+  const turns = findChannel(channels, chatJid)?.turns;
+  const messageId = turns?.open(chatJid);
+  if (!turns || !messageId) return;
+  if (run.cancelled) chatTurnNotes.stopped(chatJid);
+  const end = chatTurnNotes.end(chatJid, {
+    consumed: chatTurnInputConsumed(chatJid, messageId),
+    gaveUp: run.gaveUp,
+  });
+  if (end.state !== 'waiting') {
+    dropChatTurnInput(chatJid, messageId);
+    chatTurnNotes.reset(chatJid);
+  }
+  turns.ended(chatJid, end);
+}
+
+function chatTurnInputConsumed(chatJid: string, messageId: string): boolean {
+  const [message] = getMessagesByIds(chatJid, [messageId]);
+  // No row: a host command that is never stored for the model.
+  return !message || messageCursor(message) <=
+    (lastAgentTimestamp[chatJid] || INITIAL_INGESTION_CURSOR);
+}
+
+function dropChatTurnInput(chatJid: string, messageId: string): void {
+  const [message] = getMessagesByIds(chatJid, [messageId]);
+  if (!message) return;
+  advanceReadyFinalCursor(chatJid, messageCursor(message));
+  settlePreStartReplayIfPassed(chatJid);
+  const group = registeredGroups[chatJid];
+  if (!group) return;
+  const groupIpcDir = resolveGroupIpcPath(group.folder);
+  archiveSupersededContinuationInputs(
+    groupIpcDir,
+    readDeferredInputCheckpoints(groupIpcDir, chatJid)
+      .filter((entry) => entry.recoverable && entry.messageIds.includes(messageId))
+      .map((entry) => entry.name),
+  );
+}
+
+/** Messages answered without a run: host commands, «стоп», a restart. */
+function settleHostHandledChatTurns(): void {
+  for (const channel of channels) {
+    if (!channel.turns) continue;
+    for (const chatJid of Object.keys(registeredGroups)) {
+      if (!channel.ownsJid(chatJid) || queue.getStatus(chatJid).active) continue;
+      const messageId = channel.turns.open(chatJid);
+      if (messageId && chatTurnInputConsumed(chatJid, messageId)) {
+        settleOpenChatTurn(chatJid, { cancelled: false, gaveUp: false });
+      }
+    }
+  }
+}
+
+/** The person stopped the open turn from the app, without a «стоп» message. */
+function stopOpenChatTurn(chatJid: string): void {
+  const controlRunId = activeCodexControlRunIds.get(chatJid);
+  const run = queue.cancelActiveChatRun(chatJid, 'app-stop');
+  if (!run.active || run.taskContainerProtected) {
+    settleOpenChatTurn(chatJid, { cancelled: true, gaveUp: false });
+    return;
+  }
+  if (!controlRunId) return;
+  void interruptCodexDesktopFromHost({ chatJid, revokedCodexControlRunId: controlRunId })
+    .then((answer) => {
+      if (answer.ok && activeCodexControlRunIds.get(chatJid) === controlRunId) {
+        activeCodexControlRunIds.delete(chatJid);
+      }
+    })
+    .catch((err: unknown) =>
+      logger.warn({ chatJid, err }, 'Codex Desktop was not interrupted by the app stop'));
 }
 
 /** An active runner already owns its initial batch, even before its reply. */
@@ -9499,6 +9590,7 @@ async function processGroupMessagesInner(
     /** The run's error: a lost link of the machine wakes with other chats. */
     error?: string;
   }): Promise<boolean> => {
+    chatTurnNotes.failure(chatJid, chatTurnError(input.error, input.reason));
     const held = await holdPreStartFailure({
       book: preStartReplays,
       chatJid,
@@ -9640,6 +9732,7 @@ async function processGroupMessagesInner(
     workDone?: boolean;
   }): Promise<boolean> => {
     if (!autoRoute) return false;
+    chatTurnNotes.failure(chatJid, chatTurnError(input.error, input.reason));
     if (input.preStart === true && input.reason) {
       return await holdCodexPreStartFailure({
         reason: input.reason,
@@ -9819,7 +9912,13 @@ async function processGroupMessagesInner(
         { chatJid, group: group.folder, waitMs: circuitWaitMs },
         'Codex circuit is cooling down; waiting it out instead of refusing',
       );
-      await new Promise((resolve) => setTimeout(resolve, circuitWaitMs));
+      const waitUntil = Date.now() + circuitWaitMs;
+      while (Date.now() < waitUntil) {
+        // «Стоп» must not wait the pause out: there is no process to kill yet.
+        if (queue.isCancelRequested(chatJid)) return finishCancelledTurn();
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(500, waitUntil - Date.now())));
+      }
       circuitDecision = getProviderCircuitDecisionSafely({
         provider: DEFAULT_PROVIDER_FAILOVER_POLICY.primary,
         probeTimeoutMs: primaryCircuitProbeTimeoutMs,
@@ -11474,6 +11573,7 @@ async function processGroupMessagesInner(
               outputSentToUser = true;
               if (finalRecord) finalRecord.delivered = true;
               queue.noteTurnAnswered(chatJid);
+              chatTurnNotes.answered(chatJid);
               // A real answer reached the chat: service notices may speak
               // again (host-notice-limiter, W05).
               resetHostNotices(hostNoticeStore, chatJid);
@@ -11579,8 +11679,9 @@ async function processGroupMessagesInner(
         if (result.status === 'error') {
           hadError = true;
         }
-        if (imageJobContext) {
-          // The current image turn must exit after its one request. A close
+        if (imageJobContext || (result.status === 'success' && channel.turns)) {
+          // The current image turn must exit after its one request, and so must
+          // a turn of a channel that sends one message at a time. A close
           // sentinel is consumed only after the active Codex turn finishes, so
           // multi-image generation inside that turn is not interrupted.
           queue.closeStdin(chatJid);
@@ -12118,8 +12219,10 @@ async function processGroupMessagesInner(
     }
   }
 
+  // On Linux a stopped sandbox can exit with code 0: a run without an answer,
+  // not an «empty output» of the provider.
   if (
-    agentResult.status === 'error' &&
+    (agentResult.status === 'error' || legacyAnswerParts.length === 0) &&
     !outputSentToUser &&
     !imageJobContext &&
     queue.isCancelRequested(chatJid)
@@ -14074,7 +14177,12 @@ async function runAgent(...args: Parameters<typeof runAgentInner>): Promise<RunA
   if (currentTelegramEditGuard()?.() === false) {
     return {status: 'error', error: 'telegram_source_changed', durationMs: 0};
   }
-  return traceAgentExecution(() => runAgentInner(...args));
+  const result = await traceAgentExecution(() => runAgentInner(...args));
+  chatTurnNotes.failure(
+    args[2],
+    result.status === 'error' ? chatTurnError(result.error) : undefined,
+  );
+  return result;
 }
 
 async function runAgentInner(
@@ -14201,6 +14309,7 @@ async function runAgentInner(
     ? stripTenantLongTermPromptContext(prompt)
     : prompt;
   const isCodexProviderRun = opts?.provider === 'codex_cli';
+  const localRunTurnId = localTurnId(chatJid, context?.currentMessageIds);
   // Size-capped transcript guard: if this group's on-disk SDK transcript has
   // grown past MAX_TRANSCRIPT_BYTES, archive it and roll onto a fresh session
   // before resuming (the runner appends to it forever and SDK compaction never
@@ -14650,6 +14759,7 @@ async function runAgentInner(
       senderIdentity: context?.senderIdentity,
       codexGuiControlAuthorized: context?.codexGuiControlAuthorized === true,
       ...(codexControlRunId ? { codexControlRunId } : {}),
+      ...(localRunTurnId ? { localTurnId: localRunTurnId } : {}),
       ...(taskAuthorizationCapability ? { taskAuthorizationCapability } : {}),
       ...(gameFactoryCapability ? { gameFactoryCapability } : {}),
       ...(context?.googleOperationPolicy
@@ -14938,6 +15048,7 @@ async function startMessageLoop(router: MessageRouter): Promise<void> {
   while (true) {
     lastMessageLoopTickAt = Date.now();
     try {
+      settleHostHandledChatTurns();
       if (Date.now() - factoryMaintenanceAt >= 30_000) {
         factoryMaintenanceAt = Date.now();
         // Observe existing jobs and finish already-requested cancellation only.
@@ -15213,8 +15324,10 @@ async function startMessageLoop(router: MessageRouter): Promise<void> {
             formatMessages(pipeBatch, TIMEZONE, { anonymizeSenderNames: !isMainGroup }),
           ].filter(Boolean).join('\n\n');
 
-          const imageGenerationActive = activeImageGenerationChats.has(chatJid);
+          const imageGenerationActive =
+            activeImageGenerationChats.has(chatJid) || channel.turns !== undefined;
           if (imageGenerationActive) {
+            // The same goes for a channel whose every message is its own turn.
             // Do not feed a normal follow-up into an image turn: its stdout is
             // intentionally suppressed and Codex would otherwise wait for the
             // normal long idle timeout after finishing the image. Queue the
@@ -15505,6 +15618,7 @@ async function expirePreStartReplay(
   entry: PreStartReplayEntry,
   router: MessageRouter,
 ): Promise<void> {
+  chatTurnNotes.failure(chatJid, chatTurnError(undefined, entry.reason));
   const next = passExpiredPreStartSeries(chatJid, entry);
   await notifyExpiredPreStartSeries(chatJid, entry, next, router);
 }
@@ -15885,6 +15999,11 @@ export async function main(): Promise<void> {
     ownerAllowlist: loadOwnerAllowlistFromEnv,
     onTelegramCallbackQuery: recordTelegramCallbackEvent,
     onTaskControl: handleTaskControlRequest,
+    turnControl: {
+      isStopText: isCodexDesktopStopCommandText,
+      stop: stopOpenChatTurn,
+      retry: (chatJid: string) => queue.enqueueMessageCheck(chatJid),
+    },
   };
 
   // Create all registered channels.
@@ -16203,6 +16322,7 @@ export async function main(): Promise<void> {
     takeQuietRetry,
     claim: (chatJid) => claimChatHostNotice(chatJid, 'retry_scheduled'),
   }));
+  queue.setRunEndedNotifier(settleOpenChatTurn);
   // A second scheduled task took the slot the person was told to wait for.
   queue.setTaskRunStartNotifier((chatJid, _run, previous) => {
     maybeSendNextTaskWaitNotice({ chatJid, previous, router });

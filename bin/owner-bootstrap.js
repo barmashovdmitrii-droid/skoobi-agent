@@ -1318,6 +1318,7 @@ function localChatSettings(content) {
     tokenConfigured: LOCAL_CHAT_TOKEN.test(token),
     token,
     port: port ? localChatPort(port) : DEFAULT_LOCAL_CHAT_PORT,
+    socketPath: envValue(content, 'SKOOBI_LOCAL_CHAT_SOCKET'),
   };
 }
 
@@ -1351,7 +1352,8 @@ export function configureLocalChat(paths, { enabled, port }) {
     }
     const changed = next !== env.content;
     if (changed) atomicReplaceEnv(paths.envFile, env, next);
-    return { changed, port: localChatSettings(next).port };
+    const { port: usedPort, socketPath } = localChatSettings(next);
+    return { changed, port: usedPort, ...(socketPath ? { socketPath } : {}) };
   } finally {
     releaseOperationLock(lock);
   }

@@ -313,6 +313,8 @@ export interface ContainerInput {
   codexGuiControlAuthorized?: boolean;
   /** Opaque identifier used only to revoke delayed Codex mutations after stop. */
   codexControlRunId?: string;
+  /** The question in the local chat this run answers; a label, no authority. */
+  localTurnId?: string;
   /** Public per-turn Google RPC wrappers; host policy remains authoritative. */
   googleAllowedTools?: string[];
   /**
@@ -777,6 +779,7 @@ export function restrictRuntimeInputToAuthorizedTier(
     gameFactoryCapability: undefined,
     codexGuiControlAuthorized: false,
     codexControlRunId: undefined,
+    localTurnId: undefined,
     googleAllowedTools: undefined,
     googleSheetTargetHints: undefined,
     chatHistory: undefined,

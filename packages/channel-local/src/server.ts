@@ -11,7 +11,11 @@ import { pipeline } from 'stream';
 
 import { logger } from '@skoobi/shared/logger';
 
-import type { LocalChatFile, LocalChatMessage } from './transcript.js';
+import type {
+  LocalChatFile,
+  LocalChatMessage,
+  LocalChatTurn,
+} from './transcript.js';
 
 export const MAX_MESSAGE_CHARS = 32_000;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -29,6 +33,8 @@ export interface LocalChatActivity {
   working: boolean;
   /** What the agent is doing right now, if it said so. */
   progress: string | null;
+  /** Unfinished questions and the latest finished ones. */
+  turns: LocalChatTurn[];
 }
 
 export interface LocalChatBackend {
@@ -37,6 +43,8 @@ export interface LocalChatBackend {
     id: string,
     text: string,
   ): { outcome: 'accepted' | 'duplicate' | 'conflict'; seq: number };
+  /** Undefined for an unknown question; a finished one stays as it is. */
+  stop(id: string): LocalChatTurn | undefined;
   after(seq: number, limit: number): LocalChatMessage[];
   before(seq: number | undefined, limit: number): LocalChatMessage[];
   file(id: string): (LocalChatFile & { path: string }) | undefined;
@@ -69,12 +77,17 @@ function authorized(req: IncomingMessage, tokenHash: Buffer): boolean {
 /**
  * Web pages can reach 127.0.0.1 too. A page always sends Origin on the
  * requests that matter, and a DNS-rebinding page arrives with its own Host.
+ * A Unix socket is out of their reach.
  */
-function fromLocalClient(req: IncomingMessage, port: number): boolean {
+function fromLocalClient(
+  req: IncomingMessage,
+  address: string | AddressInfo | null,
+): boolean {
+  if (req.headers.origin !== undefined) return false;
+  if (address === null || typeof address === 'string') return true;
   const host = req.headers.host;
   return (
-    req.headers.origin === undefined &&
-    (host === `127.0.0.1:${port}` || host === `localhost:${port}`)
+    host === `127.0.0.1:${address.port}` || host === `localhost:${address.port}`
   );
 }
 
@@ -196,6 +209,12 @@ export function createLocalChatServer(
     sendJson(res, 200, { messages, activity: backend.activity() });
   }
 
+  function postStop(id: string, res: ServerResponse): void {
+    const turn = MESSAGE_ID.test(id) ? backend.stop(id) : undefined;
+    if (!turn) throw new HttpError(404, 'not_found');
+    sendJson(res, 202, turn);
+  }
+
   function getFile(id: string, res: ServerResponse): void {
     const file = MESSAGE_ID.test(id) ? backend.file(id) : undefined;
     if (!file) throw new HttpError(404, 'not_found');
@@ -221,11 +240,11 @@ export function createLocalChatServer(
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const { port } = server.address() as AddressInfo;
-    if (!fromLocalClient(req, port)) throw new HttpError(403, 'forbidden');
+    if (!fromLocalClient(req, server.address())) throw new HttpError(403, 'forbidden');
     if (!authorized(req, tokenHash)) throw new HttpError(401, 'unauthorized');
     const url = new URL(req.url ?? '/', 'http://localhost');
     const route = `${req.method} ${url.pathname}`;
+    const stopRoute = /^POST \/v1\/messages\/([^/]+)\/stop$/.exec(route);
     if (route === 'GET /v1/status') {
       sendJson(res, 200, {
         api: 1,
@@ -236,6 +255,8 @@ export function createLocalChatServer(
       await postMessage(req, res);
     } else if (route === 'GET /v1/messages') {
       await getMessages(url.searchParams, res);
+    } else if (stopRoute) {
+      postStop(stopRoute[1], res);
     } else if (route.startsWith('GET /v1/files/')) {
       getFile(url.pathname.slice('/v1/files/'.length), res);
     } else {

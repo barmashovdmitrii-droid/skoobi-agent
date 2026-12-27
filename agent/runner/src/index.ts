@@ -231,6 +231,8 @@ interface ContainerInput {
   gameFactoryCapability?: string;
   codexGuiControlAuthorized?: boolean;
   codexControlRunId?: string;
+  /** The question in the local chat this run answers; a label, no authority. */
+  localTurnId?: string;
   credentialProxyTier?: 'owner' | 'guest';
   googleAllowedTools?: string[];
   googleSheetTargetHints?: Array<{
@@ -876,6 +878,7 @@ export function buildClaudeclawMcpEnv(
         ? '1'
         : '0',
     CLAUDECLAW_CODEX_CONTROL_RUN_ID: codexControlRunId,
+    SKOOBI_LOCAL_TURN_ID: containerInput.localTurnId || '',
     CLAUDECLAW_GROUP_DIR: WORKSPACE_GROUP,
     CLAUDECLAW_IPC_DIR: WORKSPACE_IPC,
     CLAUDECLAW_TENANT_ID: containerInput.tenantId || '',
@@ -3659,6 +3662,12 @@ export async function runCodexProviderLoop(
       : linkCheckGrant;
   if (!linkCheckGate.allowed && containerInput.linkCheck) {
     log(`Link check off for this run: ${linkCheckGate.reason}`);
+  }
+  // Commands of the agent inherit it through buildCodexChildEnv.
+  if (containerInput.localTurnId) {
+    process.env.SKOOBI_LOCAL_TURN_ID = containerInput.localTurnId;
+  } else {
+    delete process.env.SKOOBI_LOCAL_TURN_ID;
   }
   const mcpEnv = {
     ...buildClaudeclawMcpEnv(containerInput, sharedUserMemoryDir),

@@ -34,12 +34,17 @@ if (!path.resolve(stateRoot).startsWith(fs.realpathSync(os.tmpdir()))) {
 process.on('exit', () => {
   try {
     fs.rmSync(stateRoot, { recursive: true, force: true });
+    fs.rmSync(testEnvDir, { recursive: true, force: true });
   } catch {
     // уборка — не повод ронять прогон
   }
 });
 
-const testEnvDir = path.join(os.tmpdir(), 'skoobi-vitest-env');
+// Per worker: a shared file was reset by one worker while a test of another
+// had just written its own settings there.
+const testEnvDir = fs.realpathSync(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'skoobi-vitest-env-')),
+);
 const testEnvFile = path.join(testEnvDir, '.env');
 const missingConfigFile = path.join(testEnvDir, 'missing-skoobi.yaml');
 // The instance profile (config/instance.json) holds the values of a real

@@ -20,11 +20,11 @@ registerChannel('local', (opts) => {
     );
     return null;
   }
-  if (!opts.registerGroup) {
-    throw new Error('Local chat needs a host that can register groups');
+  if (!opts.registerGroup || !opts.turnControl) {
+    throw new Error('Local chat needs a host that registers groups and runs turns');
   }
   return new LocalChannel({
-    port: config.port,
+    address: config.address,
     token: config.token,
     assistantName: ASSISTANT_NAME,
     // store/ is denied to guest sandboxes, so the files are out of their reach.
@@ -36,5 +36,6 @@ registerChannel('local', (opts) => {
     onChatMetadata: opts.onChatMetadata,
     registeredGroups: opts.registeredGroups,
     registerGroup: opts.registerGroup,
+    turnControl: opts.turnControl,
   });
 });

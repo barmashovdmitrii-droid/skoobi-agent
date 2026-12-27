@@ -13,8 +13,9 @@ function request(settings, method, route, body, signal) {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const req = http.request(
       {
-        host: '127.0.0.1',
-        port: settings.port,
+        ...(settings.socketPath
+          ? { socketPath: settings.socketPath }
+          : { host: '127.0.0.1', port: settings.port }),
         method,
         path: route,
         signal,
@@ -99,23 +100,32 @@ export async function askLocalChat(settings, text, print = console.log) {
     text,
   });
   let after = sent.seq;
-  let answered = false;
   let activity;
   for (;;) {
     const page = await request(settings, 'GET', waitRoute(after, activity));
     activity = page.activity;
     for (const message of page.messages) {
       after = message.seq;
-      if (message.role !== 'assistant') continue;
-      answered = true;
-      print(format(message, assistant));
+      if (message.role === 'assistant') print(format(message, assistant));
     }
-    if (answered && !activity.working && page.messages.length === 0) return;
-    if (answered && !activity.working) {
-      // A turn may end with several messages: take what is already there.
-      const rest = await request(settings, 'GET', `/v1/messages?after=${after}`);
-      if (rest.messages.length === 0) return;
+    const turn = activity.turns.find(({ id }) => id === sent.id);
+    // Queued with an error: the agent said so and tries again by itself.
+    const waiting = turn?.state === 'queued' && !turn.error;
+    if (waiting || turn?.state === 'running') continue;
+    // The turn may have ended between its last message and this page.
+    const rest = await request(settings, 'GET', `/v1/messages?after=${after}`);
+    if (rest.messages.length > 0) {
+      activity = undefined;
+      continue;
     }
+    if (turn?.error) {
+      throw new LocalChatError(
+        turn.state === 'failed'
+          ? `No answer: ${turn.error}`
+          : `No answer yet: ${turn.error}; the question stays in the queue`,
+      );
+    }
+    return;
   }
 }
 

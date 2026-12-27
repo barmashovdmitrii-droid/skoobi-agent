@@ -37,6 +37,13 @@ export const GROUP_QUEUE_FIRST_RETRY_DELAY_MS = 5_000;
  */
 export const GROUP_QUEUE_RETRY_COOLDOWN_MS = 15 * 60 * 1000;
 
+export interface GroupQueueRunEnd {
+  /** The person stopped it. */
+  cancelled: boolean;
+  /** It failed and the retry budget is spent. */
+  gaveUp: boolean;
+}
+
 /** What the queue knows about the failed run when it schedules a retry. */
 export interface GroupQueueRetryInfo {
   /** How long the failed run took, ms (0 when unknown). */
@@ -197,6 +204,9 @@ export class GroupQueue {
   // can tell the chat instead of giving up silently (the "Ау" bug: max
   // retries exceeded left the user with no reply and no explanation).
   private retriesExhaustedNotifier: ((groupJid: string) => void) | null = null;
+  private runEndedNotifier:
+    | ((groupJid: string, end: GroupQueueRunEnd) => void)
+    | null = null;
   // Called on every scheduled retry (retryCount starts at 1), so the
   // orchestrator can signal life to the chat during the otherwise-silent
   // retry window: a slow provider run means minutes of no reply at all.
@@ -433,6 +443,11 @@ export class GroupQueue {
 
   setRetriesExhaustedNotifier(fn: (groupJid: string) => void): void {
     this.retriesExhaustedNotifier = fn;
+  }
+
+  /** After every chat run, once its slot is free and its retry is decided. */
+  setRunEndedNotifier(fn: (groupJid: string, end: GroupQueueRunEnd) => void): void {
+    this.runEndedNotifier = fn;
   }
 
   setRetryScheduledNotifier(
@@ -892,6 +907,7 @@ export class GroupQueue {
 
     const runStartedAt = state.activeStartedAt ?? Date.now();
     const runMs = (): number => Math.max(0, Date.now() - runStartedAt);
+    let gaveUp = false;
     try {
       if (this.processMessagesFn) {
         const success = await this.processMessagesFn(groupJid);
@@ -903,7 +919,7 @@ export class GroupQueue {
           state.retryCooldownUntil = null;
           this.clearRetryTimer(state);
         } else {
-          this.scheduleRetry(groupJid, state, runMs());
+          gaveUp = !this.scheduleRetry(groupJid, state, runMs());
         }
       }
     } catch (err) {
@@ -913,9 +929,10 @@ export class GroupQueue {
         logger.info({ groupJid }, 'Cancelled active chat run without retry');
       } else {
         logger.error({ groupJid, err }, 'Error processing messages');
-        this.scheduleRetry(groupJid, state, runMs());
+        gaveUp = !this.scheduleRetry(groupJid, state, runMs());
       }
     } finally {
+      const cancelled = state.cancelRequested;
       state.active = false;
       state.activeStartedAt = null;
       state.process = null;
@@ -929,6 +946,11 @@ export class GroupQueue {
       state.turnStartedAt = null;
       state.turnRestartedAt = null;
       this.activeCount--;
+      try {
+        this.runEndedNotifier?.(groupJid, { cancelled, gaveUp });
+      } catch (err) {
+        logger.error({ groupJid, err }, 'Run-ended notifier threw');
+      }
       this.drainGroup(groupJid);
     }
   }
@@ -998,7 +1020,8 @@ export class GroupQueue {
     state.retryTimer = null;
   }
 
-  private scheduleRetry(groupJid: string, state: GroupState, runMs = 0): void {
+  /** False when the retry budget is spent: nothing runs until a new message. */
+  private scheduleRetry(groupJid: string, state: GroupState, runMs = 0): boolean {
     // Only the newest failure owns the next retry (W05).
     this.clearRetryTimer(state);
     const now = Date.now();
@@ -1007,7 +1030,7 @@ export class GroupQueue {
         { groupJid, cooldownUntil: new Date(state.retryCooldownUntil).toISOString() },
         'Retry suppressed: the retry budget ran out recently; the next message starts a new run',
       );
-      return;
+      return false;
     }
     state.retryCooldownUntil = null;
     state.retryCount++;
@@ -1025,7 +1048,7 @@ export class GroupQueue {
           );
         }
       }
-      return;
+      return false;
     }
     const delayMs =
       GROUP_QUEUE_FIRST_RETRY_DELAY_MS * Math.pow(2, state.retryCount - 1);
@@ -1048,6 +1071,7 @@ export class GroupQueue {
       if (!this.shuttingDown) this.enqueueMessageCheck(groupJid);
     }, delayMs);
     state.retryTimer = timer;
+    return true;
   }
 
   private drainGroup(groupJid: string): void {
