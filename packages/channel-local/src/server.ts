@@ -49,6 +49,8 @@ const MESSAGE_ID =
 export interface LocalChatActivity {
   /** Changes on every update; clients send it back to wait for the next one. */
   version: string;
+  /** Changes only when the transcript and its files are cleared. */
+  historyRevision: number;
   working: boolean;
   /** What the agent is doing right now, if it said so. */
   progress: string | null;
@@ -460,6 +462,12 @@ export function createLocalChatServer(
     } else if (stopRoute) {
       postStop(stopRoute[1], res);
     } else if (route === 'DELETE /v1/messages') {
+      const expected = integerParam(
+        url.searchParams, 'historyRevision', 0, Number.MAX_SAFE_INTEGER,
+      );
+      if (expected !== undefined && expected !== backend.activity().historyRevision) {
+        throw new HttpError(409, 'history_changed');
+      }
       if (!backend.clear()) throw new HttpError(409, 'busy');
       sendJson(res, 200, { cleared: true });
     } else if (route === 'POST /v1/import') {

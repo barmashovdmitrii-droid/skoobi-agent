@@ -6,6 +6,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 
 import Database from 'better-sqlite3';
+import { chromium, type Browser } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { NewMessage } from '@skoobi/shared/channel-types';
@@ -546,6 +547,114 @@ describe('local chat window', () => {
     ).rejects.toThrow('needs a port');
   });
 
+  // The channel works without a browser installation. Exercise the actual page
+  // when the project's Playwright Chromium is already available.
+  describe.runIf(fs.existsSync(chromium.executablePath()))(
+    'browser window',
+    () => {
+      let browser: Browser;
+      beforeEach(async () => {
+        browser = await chromium.launch({
+          executablePath: chromium.executablePath(),
+        });
+      });
+      afterEach(async () => {
+        await browser?.close();
+      });
+
+      async function openWindow() {
+        const page = await browser.newPage({
+          locale: 'ru-RU',
+          viewport: { width: 320, height: 640 },
+        });
+        page.setDefaultTimeout(4000);
+        // Keep the one-time fragment out of navigation diagnostics.
+        await page.addInitScript(
+          (ticket) => {
+            const { history } = globalThis as unknown as {
+              history: {
+                replaceState(data: null, title: string, url: string): void;
+              };
+            };
+            history.replaceState(null, '', '#' + ticket);
+          },
+          await newTicket(),
+        );
+        const listening = page.waitForRequest('**/v1/messages?after=*');
+        await page.goto('http://127.0.0.1:' + channel.port() + '/');
+        await listening;
+        return page;
+      }
+
+      it('forgets cleared messages in another browser profile before showing new ones', async () => {
+        await channel.sendMessage(JID, 'до очистки');
+        const first = await openWindow();
+        const other = await openWindow();
+        await other.getByText('до очистки').waitFor();
+        await other.locator('#open-clear').click();
+        await first.locator('#open-clear').click();
+        await first.locator('#clear-confirm').click();
+        await first.locator('#empty').waitFor();
+        await channel.sendMessage(JID, 'после очистки');
+        await other.getByText('после очистки').waitFor();
+        expect(await other.locator('#clear').isVisible()).toBe(false);
+        expect(await other.locator('article .text').allTextContents()).toEqual([
+          'после очистки',
+        ]);
+      });
+
+      it('keeps draft text but removes deleted uploads and tells the owner', async () => {
+        const page = await openWindow();
+        await page.locator('#empty').waitFor();
+        await page.locator('#text').fill('черновик');
+        await page.locator('#file-input').setInputFiles({
+          name: 'заметка.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('пример'),
+        });
+        await page.locator('#attachments li:not(.uploading)').waitFor();
+        await page.locator('#open-clear').click();
+        await page.locator('#clear-confirm').click();
+        await page.locator('#clear').waitFor({ state: 'hidden' });
+        await page.locator('#attachments').waitFor({ state: 'hidden' });
+        expect(await page.locator('#text').inputValue()).toBe('черновик');
+        expect(await page.locator('#composer-error').innerText()).toContain(
+          'заново',
+        );
+      });
+
+      it('does not leave the offline banner up for another long poll', async () => {
+        const page = await openWindow();
+        await page.locator('#empty').waitFor();
+        await page.route('**/v1/messages?after=*', (route) => route.abort(), {
+          times: 1,
+        });
+        await channel.sendMessage(JID, 'перед обрывом');
+        await page.locator('#offline').waitFor();
+        await page
+          .locator('#offline')
+          .waitFor({ state: 'hidden', timeout: 5500 });
+        expect(await page.getByText('перед обрывом').count()).toBe(1);
+      }, 12000);
+
+      it('fits the assistant and both actions in a narrow Russian header', async () => {
+        const page = await openWindow();
+        const fits = await page
+          .locator('.top > *')
+          .evaluateAll(
+            (items, width) =>
+              items.every(
+                (item) =>
+                  item.scrollWidth <= item.clientWidth &&
+                  item.getBoundingClientRect().right <= width,
+              ),
+            page.viewportSize()!.width,
+          );
+        expect(fits).toBe(true);
+      });
+    },
+  );
+
   it('keeps the window key until the instance key changes', () => {
     const key = new WindowAccess(TOKEN).key;
     expect(new WindowAccess(TOKEN).key).toBe(key);
@@ -778,6 +887,44 @@ describe('history of another app', () => {
 });
 
 describe('clearing the chat', () => {
+  it('notifies separate clients of a clear even across a restart, not a failed clear', async () => {
+    const activity = async () => (await call('GET', '/v1/status')).body.activity;
+    const first = await activity();
+    await channel.sendMessage(JID, 'прошлое');
+    const before = await activity();
+    expect(before.historyRevision).toBe(first.historyRevision);
+
+    turnControl.isBusy.mockReturnValue(true);
+    expect((await call('DELETE', '/v1/messages')).status).toBe(409);
+    expect((await activity()).historyRevision).toBe(before.historyRevision);
+    turnControl.isBusy.mockReturnValue(false);
+    expect((await call('DELETE', '/v1/messages')).status).toBe(200);
+    const cleared = await activity();
+    expect(cleared.historyRevision).not.toBe(before.historyRevision);
+
+    await channel.disconnect();
+    channel = createChannel();
+    await channel.connect();
+    await channel.sendMessage(JID, 'новое');
+    const { body } = await call('GET', '/v1/messages?after=0');
+    expect(body.activity.version).not.toBe(cleared.version);
+    expect(body.activity.historyRevision).toBe(cleared.historyRevision);
+    expect(body.messages.map((m: any) => m.text)).toEqual(['новое']);
+  });
+
+  it('rejects a late confirmation for an already cleared history', async () => {
+    const { body } = await call('GET', '/v1/messages');
+    const path = '/v1/messages?historyRevision=' + body.activity.historyRevision;
+    expect((await call('DELETE', path)).status).toBe(200);
+    await channel.sendMessage(JID, 'new conversation');
+    const late = await call('DELETE', path);
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe('history_changed');
+    const page = await call('GET', '/v1/messages');
+    expect(page.body.messages.map((message: { text: string }) => message.text))
+      .toEqual(['new conversation']);
+  });
+
   it('waits for the work to end and then removes messages and files', async () => {
     const { id: file } = (await upload('a.png', PNG)).body;
     const body = { id: randomUUID(), text: 'x', files: [file] };
