@@ -92,7 +92,7 @@ export interface AcceptResult {
   seq: number;
 }
 
-export type UploadOutcome = 'accepted' | 'duplicate' | 'conflict';
+export type UploadOutcome = 'accepted' | 'duplicate' | 'conflict' | 'history_changed';
 
 export const PARTIAL_UPLOAD_PREFIX = 'part-';
 
@@ -304,10 +304,12 @@ export class LocalChatTranscript {
   }
 
   /** Takes over the received file, or leaves it for the caller to delete. */
-  addUpload(file: NewChatFile, receivedPath: string): UploadOutcome {
+  addUpload(file: NewChatFile, receivedPath: string, revision: number): UploadOutcome {
     this.dropAbandonedUploads();
     return this.db
       .transaction(() => {
+        // The chat may have been cleared while receiving or previewing the file.
+        if (revision !== this.historyRevision()) return 'history_changed' as const;
         const existing = this.db
           .prepare('SELECT name, sha256 FROM local_chat_files WHERE id = ?')
           .get(file.id) as { name: string; sha256: string | null } | undefined;

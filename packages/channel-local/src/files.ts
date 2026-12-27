@@ -40,6 +40,7 @@ export async function receiveFile(
   rawName: string,
   body: Readable,
 ): Promise<{ outcome: UploadOutcome; name: string; size: number }> {
+  const revision = transcript.historyRevision();
   const name = safeTelegramDocumentName(rawName);
   // Text extraction goes by extension, so the partial file has the real one.
   const received = path.join(
@@ -76,6 +77,7 @@ export async function receiveFile(
         previewStatus: document?.extractionStatus ?? null,
       },
       received,
+      revision,
     );
     return { outcome, name, size };
   } finally {
