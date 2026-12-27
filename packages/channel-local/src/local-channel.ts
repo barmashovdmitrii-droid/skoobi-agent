@@ -4,6 +4,7 @@ import type { Server } from 'http';
 import net, { type AddressInfo } from 'net';
 import path from 'path';
 
+import type { ImportedChatMessage } from '@skoobi/core/chat-history-admin';
 import type { RegisteredGroup } from '@skoobi/core/types';
 import type {
   Channel,
@@ -27,18 +28,36 @@ import { createTelegramSenderIdentity } from '@skoobi/shared/telegram-identity';
 
 import type { LocalChatAddress } from './config.js';
 import {
+  handFileToAgent,
+  mentionFile,
+  receiveFile,
+  removeHandedFiles,
+} from './files.js';
+import {
   createLocalChatServer,
   type LocalChatActivity,
   type LocalChatBackend,
+  type LocalChatImport,
 } from './server.js';
 import type {
+  AcceptResult,
   LocalChatMessage,
   LocalChatTranscript,
   LocalChatTurn,
+  OwnerMessage,
 } from './transcript.js';
 
 const HOST = '127.0.0.1';
 const RETRY_MS = 5_000;
+const OWNER_NAME = 'Owner';
+/** Enough to recognize the message; the whole one is in the history. */
+const MAX_QUOTE_CHARS = 1_000;
+
+/** The engine's own copy of the conversation, which the model reads. */
+export interface LocalChatEngineHistory {
+  import(messages: ImportedChatMessage[]): void;
+  clear(): void;
+}
 
 export interface LocalChannelOptions {
   address: LocalChatAddress;
@@ -50,6 +69,10 @@ export interface LocalChannelOptions {
   registeredGroups: () => Record<string, RegisteredGroup>;
   registerGroup: (jid: string, group: RegisteredGroup) => void;
   turnControl: ChannelTurnControl;
+  engineHistory: LocalChatEngineHistory;
+  memory: LocalChatBackend['memory'];
+  /** Where the agent finds the files of a question. */
+  receivedDir: string;
 }
 
 /** Free a socket path left behind by a crash; never one that is in use. */
@@ -111,6 +134,7 @@ export class LocalChannel implements Channel {
     // A turn cut off by a restart is the engine's to run again.
     const interrupted = this.options.transcript.openTurn();
     if (interrupted) this.options.transcript.setTurn(interrupted.id, 'queued');
+    this.options.transcript.dropAbandonedUploads(true);
     this.handOverNext();
     try {
       await this.listen();
@@ -241,11 +265,12 @@ export class LocalChannel implements Channel {
     }
   }
 
-  private accept(id: string, text: string): ReturnType<LocalChatBackend['accept']> {
+  private accept(message: OwnerMessage): AcceptResult {
     const { transcript, turnControl } = this.options;
-    const isStop = turnControl.isStopText(text);
+    const { id, text, files } = message;
+    const isStop = files.length === 0 && turnControl.isStopText(text);
     const waiting = transcript.openTurn();
-    const result = transcript.acceptOwnerMessage(id, text, () => {
+    const result = transcript.acceptOwnerMessage(message, () => {
       if (isStop) {
         // The engine answers it past the question it is busy with.
         transcript.setTurn(id, 'done');
@@ -282,13 +307,64 @@ export class LocalChannel implements Channel {
     };
   }
 
+  private import(messages: LocalChatImport[]): number | undefined {
+    const { transcript, engineHistory } = this.options;
+    const forModel = new Set(messages.filter((m) => !m.private).map((m) => m.id));
+    const result = transcript.importMessages(messages, (added) => {
+      engineHistory.import(
+        added
+          .filter(({ id }) => forModel.has(id))
+          .map(({ id, role, text, created_at }) => ({
+            id: localMessageId(id),
+            fromOwner: role === 'owner',
+            content: [...transcript.filesOf(id).map(mentionFile), text]
+              .filter(Boolean)
+              .join(' '),
+            timestamp: created_at,
+          })),
+      );
+    });
+    if (result.outcome === 'unknown_file') return undefined;
+    if (result.imported > 0) this.activityChanged();
+    return result.imported;
+  }
+
+  private clear(): boolean {
+    const { transcript, turnControl, engineHistory, receivedDir } = this.options;
+    if (transcript.hasUnfinished() || turnControl.isBusy(LOCAL_OWNER_JID)) return false;
+    engineHistory.clear();
+    removeHandedFiles(receivedDir);
+    transcript.clear();
+    this.activityChanged();
+    return true;
+  }
+
+  /** The question as the model reads it: what it quotes, its files, its text. */
+  private contentFor(question: LocalChatMessage): string {
+    const { transcript, assistantName, receivedDir } = this.options;
+    const quoted = question.reply_to && transcript.message(question.reply_to);
+    const parts = transcript
+      .filesOf(question.id)
+      .map((file) => handFileToAgent(file, receivedDir));
+    if (quoted) {
+      const author = quoted.role === 'owner' ? OWNER_NAME : assistantName;
+      const text = [...transcript.filesOf(quoted.id).map(mentionFile), quoted.text]
+        .filter(Boolean)
+        .join(' ');
+      const excerpt =
+        text.length > MAX_QUOTE_CHARS ? `${text.slice(0, MAX_QUOTE_CHARS)}…` : text;
+      parts.unshift(`[In reply to ${author}, ${quoted.created_at}: "${excerpt}"]`);
+    }
+    return [...parts, question.text].filter(Boolean).join('\n');
+  }
+
   private deliver(question: LocalChatMessage): void {
     this.options.onMessage(LOCAL_OWNER_JID, {
       id: localMessageId(question.id),
       chat_jid: LOCAL_OWNER_JID,
       sender: LOCAL_OWNER_ID,
-      sender_name: 'Owner',
-      content: question.text,
+      sender_name: OWNER_NAME,
+      content: this.contentFor(question),
       timestamp: question.created_at,
       sender_identity: {
         ...createTelegramSenderIdentity({
@@ -357,11 +433,15 @@ export class LocalChannel implements Channel {
     }
     const server = createLocalChatServer(this.options.token, {
       assistantName: this.options.assistantName,
-      accept: (id, text) => this.accept(id, text),
+      accept: (message) => this.accept(message),
       stop: (id) => this.stop(id),
       after: (seq, limit) => transcript.after(seq, limit),
       before: (seq, limit) => transcript.before(seq, limit),
       file: (id) => transcript.file(id),
+      upload: (id, name, body) => receiveFile(transcript, id, name, body),
+      import: (messages) => this.import(messages),
+      clear: () => this.clear(),
+      memory: this.options.memory,
       activity: () => this.activity(),
       onChange: (listener) => {
         this.listeners.add(listener);

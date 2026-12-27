@@ -68,8 +68,8 @@ function printable(text) {
 
 function format(message, assistant) {
   const who = message.role === 'owner' ? 'You' : assistant;
-  const file = message.file ? `[file: ${message.file.name}] ` : '';
-  return printable(`${who}: ${file}${message.text}`);
+  const files = (message.files ?? []).map((file) => `[file: ${file.name}] `).join('');
+  return printable(`${who}: ${files}${message.text}`);
 }
 
 export async function localChatStatus(settings) {

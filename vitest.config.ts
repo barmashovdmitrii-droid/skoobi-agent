@@ -55,6 +55,8 @@ export default defineConfig({
       '@skoobi/core/tenant-registry': pkg('core', 'src', 'orchestrator', 'tenant-registry.ts'),
       '@skoobi/core/event-store': pkg('core', 'src', 'orchestrator', 'event-store.ts'),
       '@skoobi/core/db': pkg('core', 'src', 'orchestrator', 'db.ts'),
+      '@skoobi/core/chat-history-admin': pkg('core', 'src', 'orchestrator', 'chat-history-admin.ts'),
+      '@skoobi/core/owner-memory': pkg('core', 'src', 'orchestrator', 'owner-memory.ts'),
       '@skoobi/core/whatsapp-observer': pkg('core', 'src', 'orchestrator', 'whatsapp-observer.ts'),
       '@skoobi/core/ingestion': pkg('core', 'src', 'orchestrator', 'ingestion.ts'),
       '@skoobi/core/calendar-adapter': pkg('core', 'src', 'orchestrator', 'calendar-adapter.ts'),

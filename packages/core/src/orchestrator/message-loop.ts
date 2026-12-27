@@ -16003,6 +16003,7 @@ export async function main(): Promise<void> {
       isStopText: isCodexDesktopStopCommandText,
       stop: stopOpenChatTurn,
       retry: (chatJid: string) => queue.enqueueMessageCheck(chatJid),
+      isBusy: (chatJid: string) => queue.getStatus(chatJid).active,
     },
   };
 

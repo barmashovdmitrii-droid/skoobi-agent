@@ -20,6 +20,7 @@
     "build": "tsc"
   },
   "dependencies": {
+    "@skoobi/channel-telegram": "*",
     "@skoobi/core": "*",
     "@skoobi/shared": "*",
     "better-sqlite3": "13.2.0"

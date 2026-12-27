@@ -51,6 +51,14 @@
       "types": "./dist/orchestrator/db.d.ts",
       "default": "./dist/orchestrator/db.js"
     },
+    "./chat-history-admin": {
+      "types": "./dist/orchestrator/chat-history-admin.d.ts",
+      "default": "./dist/orchestrator/chat-history-admin.js"
+    },
+    "./owner-memory": {
+      "types": "./dist/orchestrator/owner-memory.d.ts",
+      "default": "./dist/orchestrator/owner-memory.js"
+    },
     "./whatsapp-observer": {
       "types": "./dist/orchestrator/whatsapp-observer.d.ts",
       "default": "./dist/orchestrator/whatsapp-observer.js"
