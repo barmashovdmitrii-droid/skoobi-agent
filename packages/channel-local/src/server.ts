@@ -28,6 +28,7 @@ import type {
   StoredChatFile,
   UploadOutcome,
 } from './transcript.js';
+import { WindowAccess, windowFile } from './window.js';
 
 export const MAX_MESSAGE_CHARS = 32_000;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -105,28 +106,31 @@ function sha256(value: string): Buffer {
   return crypto.createHash('sha256').update(value).digest();
 }
 
-function authorized(req: IncomingMessage, tokenHash: Buffer): boolean {
+function authorized(req: IncomingMessage, keyHashes: Buffer[]): boolean {
   const match = /^Bearer ([A-Za-z0-9_-]{1,256})$/.exec(
     req.headers.authorization ?? '',
   );
   // Hashing first gives timingSafeEqual the equal lengths it requires.
-  return match !== null && crypto.timingSafeEqual(sha256(match[1]), tokenHash);
+  const given = sha256(match?.[1] ?? '');
+  return match !== null && keyHashes.some((hash) => crypto.timingSafeEqual(given, hash));
 }
 
 /**
  * Web pages can reach 127.0.0.1 too. A page always sends Origin on the
  * requests that matter, and a DNS-rebinding page arrives with its own Host.
- * A Unix socket is out of their reach.
+ * Only the chat window has this server's own origin. A Unix socket is out of
+ * reach of any page.
  */
 function fromLocalClient(
   req: IncomingMessage,
   address: string | AddressInfo | null,
 ): boolean {
-  if (req.headers.origin !== undefined) return false;
-  if (address === null || typeof address === 'string') return true;
-  const host = req.headers.host;
+  const { host, origin } = req.headers;
+  if (address === null || typeof address === 'string') return origin === undefined;
   return (
-    host === `127.0.0.1:${address.port}` || host === `localhost:${address.port}`
+    (host === `127.0.0.1:${address.port}` ||
+      host === `localhost:${address.port}`) &&
+    (origin === undefined || origin === `http://${host}`)
   );
 }
 
@@ -251,7 +255,8 @@ export function createLocalChatServer(
   token: string,
   backend: LocalChatBackend,
 ): Server {
-  const tokenHash = sha256(token);
+  const windowAccess = new WindowAccess(token);
+  const keyHashes = [sha256(token), sha256(windowAccess.key)];
   let waiters = 0;
 
   function waitForChange(res: ServerResponse, seconds: number): Promise<void> {
@@ -413,11 +418,31 @@ export function createLocalChatServer(
     });
   }
 
+  async function postWindowSession(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    const { ticket } = await readJson(req, 1024);
+    const key = typeof ticket === 'string' ? windowAccess.redeem(ticket) : undefined;
+    if (!key) throw new HttpError(401, 'invalid_ticket');
+    sendJson(res, 200, { key });
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!fromLocalClient(req, server.address())) throw new HttpError(403, 'forbidden');
-    if (!authorized(req, tokenHash)) throw new HttpError(401, 'unauthorized');
     const url = new URL(req.url ?? '/', 'http://localhost');
     const route = `${req.method} ${url.pathname}`;
+    const page = req.method === 'GET' ? windowFile(url.pathname) : undefined;
+    if (page) {
+      res.writeHead(200, page.headers);
+      res.end(page.content);
+      return;
+    }
+    if (route === 'POST /v1/window/session') {
+      await postWindowSession(req, res);
+      return;
+    }
+    if (!authorized(req, keyHashes)) throw new HttpError(401, 'unauthorized');
     const stopRoute = /^POST \/v1\/messages\/([^/]+)\/stop$/.exec(route);
     const memoryRoute = /^\/v1\/memory(?:\/([\w.-]+))?$/.exec(url.pathname);
     if (route === 'GET /v1/status') {
@@ -426,6 +451,8 @@ export function createLocalChatServer(
         assistant: backend.assistantName,
         activity: backend.activity(),
       });
+    } else if (route === 'POST /v1/window') {
+      sendJson(res, 200, { ticket: windowAccess.issueTicket() });
     } else if (route === 'POST /v1/messages') {
       await postMessage(req, res);
     } else if (route === 'GET /v1/messages') {

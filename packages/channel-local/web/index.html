@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Skoobi</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main id="gate" class="gate" hidden>
+      <img src="/icon.svg" alt="" width="56" height="56" />
+      <h1 data-text="gateTitle"></h1>
+      <p data-text="gateText"></p>
+      <pre><code>skoobi chat window</code></pre>
+    </main>
+
+    <div id="chat" class="chat" hidden>
+      <header class="top">
+        <img src="/icon.svg" alt="" width="28" height="28" />
+        <h1 id="assistant"></h1>
+        <button id="open-memory" class="quiet" type="button" data-text="memory"></button>
+        <button id="open-clear" class="quiet" type="button" data-text="clear"></button>
+      </header>
+      <p id="offline" class="offline" role="status" hidden></p>
+      <div id="scroller" class="scroller">
+        <p id="empty" class="empty" data-text="empty" hidden></p>
+        <div id="messages" class="messages" role="log"></div>
+        <div id="working" class="working" hidden>
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span id="progress" role="status"></span>
+          <button id="stop" type="button" data-text="stop"></button>
+        </div>
+      </div>
+      <button id="to-end" class="to-end" type="button" data-text="newMessages" hidden></button>
+      <form id="composer" class="composer">
+        <div id="quote" class="quote" hidden>
+          <span id="quote-text"></span>
+          <button id="quote-remove" class="quiet" type="button" data-label="remove">×</button>
+        </div>
+        <ul id="attachments" class="attachments" hidden></ul>
+        <div class="row">
+          <button id="attach" class="quiet" type="button" data-label="attach">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.5 3.5 0 0 1 5 5L10 17.5a1.8 1.8 0 0 1-2.6-2.6L15 7.3" />
+            </svg>
+          </button>
+          <input id="file-input" type="file" multiple hidden />
+          <textarea id="text" rows="1" maxlength="32000" data-placeholder="placeholder"></textarea>
+          <button id="send" class="primary" type="submit" data-label="send">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M12 20V5M5.5 11.5L12 5l6.5 6.5" />
+            </svg>
+          </button>
+        </div>
+        <p id="composer-error" class="error" role="alert" hidden></p>
+      </form>
+    </div>
+
+    <dialog id="memory" class="panel" aria-labelledby="memory-title">
+      <header>
+        <h2 id="memory-title" data-text="memory"></h2>
+        <button class="quiet" type="button" data-close data-label="close">×</button>
+      </header>
+      <p class="hint" data-text="memoryHint"></p>
+      <form id="memory-add">
+        <textarea id="memory-text" rows="2" maxlength="2000" data-placeholder="memoryPlaceholder"></textarea>
+        <label><input id="memory-always" type="checkbox" /> <span data-text="always"></span></label>
+        <button class="primary" type="submit" data-text="remember"></button>
+      </form>
+      <p id="memory-error" class="error" role="alert" hidden></p>
+      <ul id="memory-items" class="memory-items"></ul>
+    </dialog>
+
+    <dialog id="clear" class="panel small" aria-labelledby="clear-title">
+      <h2 id="clear-title" data-text="clearTitle"></h2>
+      <p data-text="clearText"></p>
+      <p id="clear-error" class="error" role="alert" hidden></p>
+      <footer>
+        <button type="button" data-close data-text="cancel"></button>
+        <button id="clear-confirm" class="danger" type="button" data-text="clearConfirm"></button>
+      </footer>
+    </dialog>
+  </body>
+</html>

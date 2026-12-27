@@ -142,9 +142,10 @@ skoobi chat enable
 skoobi restart
 ```
 
-Then talk to Skoobi in the terminal:
+Then talk to Skoobi in a browser window or in the terminal:
 
 ```bash
+skoobi chat window             # open the chat window
 skoobi chat                    # open the chat
 skoobi chat "What is new?"     # one message, one answer
 ```
@@ -153,6 +154,12 @@ The chat listens on `127.0.0.1` only, port 3120 by default
 (`skoobi chat enable --port <port>`). A random key in the instance `.env`
 protects it: whoever can read that file is treated as the owner, so keep it
 private. The terminal client reads the key by itself.
+
+`skoobi chat window` signs the browser in with a link that works once, so later
+the address `http://127.0.0.1:3120` opens the chat without the command. The
+window shows the history, takes files, stops a question, and lets you see and
+correct what Skoobi remembers. Chrome and Edge can install it as an app from the
+address bar. Everyone who uses the same browser profile can read the chat.
 `skoobi chat disable` turns the chat off and keeps its history.
 
 Other apps on this device can use the same HTTP API. See

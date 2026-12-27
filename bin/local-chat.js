@@ -1,5 +1,7 @@
 // Terminal client of the chat on this device (packages/channel-local).
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import readline from 'node:readline';
 
@@ -85,6 +87,44 @@ async function connect(settings) {
       'Skoobi is not reachable on this device; run: skoobi start',
     );
   }
+}
+
+function browserCommand(url) {
+  if (process.platform === 'darwin') return ['open', url];
+  // WSL has no desktop of its own: the page opens in the Windows browser.
+  if (/microsoft/i.test(fs.readFileSync('/proc/version', 'utf8'))) {
+    return ['powershell.exe', '-NoProfile', '-Command', `Start-Process '${url}'`];
+  }
+  return ['xdg-open', url];
+}
+
+function openBrowser(url) {
+  return new Promise((resolve) => {
+    const [command, ...args] = browserCommand(url);
+    const child = spawn(command, args, { stdio: 'ignore', detached: true });
+    child.on('error', () => resolve(false));
+    child.on('spawn', () => {
+      child.unref();
+      resolve(true);
+    });
+  });
+}
+
+/** The link works once and for two minutes, so it is safe to print. */
+export async function openChatWindow(settings, open = openBrowser) {
+  if (settings.socketPath) {
+    throw new LocalChatError(
+      'The chat window needs a port, and this chat uses a socket (SKOOBI_LOCAL_CHAT_SOCKET)',
+    );
+  }
+  await connect(settings);
+  const { ticket } = await request(settings, 'POST', '/v1/window', {});
+  const url = `http://127.0.0.1:${settings.port}/#${ticket}`;
+  const opened = await open(url);
+  console.log(
+    `${opened ? 'The chat window is opening. If it does not appear, open' : 'Open'} this link within two minutes:`,
+  );
+  console.log(url);
 }
 
 function waitRoute(after, activity) {
