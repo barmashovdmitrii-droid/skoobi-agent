@@ -637,6 +637,134 @@ describe('authenticated structured-memory IPC boundary', () => {
       ).toMatchObject({ ok: false, error: 'explicit_forget_required' });
     }
   });
+  describe('naming a fact by its text', () => {
+    const localJid = 'tg:local:1';
+    const localOwner: SenderIdentity = {
+      ...identity,
+      chat_id: '1',
+      telegram_user_id: '1',
+      identity_id: 'telegram_user_1',
+    };
+    let step = 0;
+
+    function openChat(jid: string, sender: SenderIdentity) {
+      let n = 0;
+      let cap = '';
+      const say = (text: string) => {
+        const id = String(100 + ++n);
+        message(id, text, {
+          chatJid: jid,
+          identity: sender,
+          timestamp: `2026-10-01T00:01:${String(n).padStart(2, '0')}.000Z`,
+        });
+        if (cap) extendMemoryWriteCapabilitiesForChat(folder, jid, [id]);
+        return { kind: 'direct_user', messageId: id, quote: text };
+      };
+      const first = say('Привет');
+      cap = registerMemoryWriteCapability(
+        {
+          groupFolder: folder,
+          chatJid: jid,
+          isMain: true,
+          tenantId: 'tenant-local',
+          senderIdentity: sender,
+          memoryWriteAllowed: true,
+          currentMessageIds: [first.messageId],
+        },
+        dataDir,
+      ).capability;
+      const save = (key: string, value: string) =>
+        expect(
+          call(
+            {
+              action: 'mutate',
+              operation: {
+                kind: 'fact_upsert',
+                operationId: `save-by-text-${++step}`,
+                expectedRevision: 0,
+                projectKey: null,
+                key,
+                value,
+              },
+              source: say(value),
+            },
+            cap,
+          ),
+        ).toMatchObject({ ok: true });
+      const forget = (text: string, key: string) =>
+        call(
+          {
+            action: 'mutate',
+            operation: {
+              kind: 'forget',
+              operationId: `forget-by-text-${++step}`,
+              expectedRevision: 1,
+              target: 'fact',
+              projectKey: null,
+              key,
+            },
+            source: say(text),
+          },
+          cap,
+        );
+      return { save, forget };
+    }
+
+    it.each([
+      'Забудь про кошку',
+      'Забудь, пожалуйста, что мою кошку зовут Мурка.',
+      'Удали запись о кошке Мурке',
+      '[Voice: Забудь про кошку Мурку]',
+    ])('the app owner deletes the only record that fits «%s»', (text) => {
+      const chat = openChat(localJid, localOwner);
+      chat.save('pet-name', 'Кошку зовут Мурка');
+      chat.save('allergy', 'Аллергия на арахис');
+      expect(chat.forget(text, 'pet-name')).toMatchObject({
+        ok: true,
+        data: { record: null },
+      });
+    });
+
+    it.each([
+      'Не забудь про кошку',
+      'Я просил: забудь про кошку',
+      'Забудь про кошку. Хотя нет, оставь.',
+      'Забудь про кошку, если она есть',
+      'Забудь про кошку и собаку',
+      'Забудь про арахис',
+      'Забудь это',
+      'Забудь всё',
+      'Удали фото кошки',
+      'Удали кошку',
+    ])('keeps the record after «%s»', (text) => {
+      const chat = openChat(localJid, localOwner);
+      chat.save('pet-name', 'Кошку зовут Мурка');
+      chat.save('allergy', 'Аллергия на арахис');
+      expect(chat.forget(text, 'pet-name')).toMatchObject({
+        ok: false,
+        error: 'explicit_forget_required',
+        hint: expect.stringContaining('ask them'),
+      });
+    });
+
+    it('asks when several records fit, and accepts words that tell them apart', () => {
+      const chat = openChat(localJid, localOwner);
+      chat.save('pet-name', 'Кошку зовут Мурка');
+      chat.save('pet-food', 'Кошка ест только курицу');
+      expect(chat.forget('Забудь про кошку', 'pet-name').ok).toBe(false);
+      expect(chat.forget('Забудь про кошку Мурку', 'pet-name').ok).toBe(true);
+    });
+
+    it('other chats still need the exact key', () => {
+      const chat = openChat(chatJid, identity);
+      chat.save('pet-name', 'Кошку зовут Мурка');
+      expect(chat.forget('Забудь про кошку', 'pet-name')).toMatchObject({
+        ok: false,
+        error: 'explicit_forget_required',
+        hint: expect.stringContaining('name this exact record'),
+      });
+    });
+  });
   it('accepts a natural spaced fact name for its exact stored slug', () => {
     const created = call({
       ...fact('signature-create'),

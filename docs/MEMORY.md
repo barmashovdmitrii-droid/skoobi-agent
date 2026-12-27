@@ -38,6 +38,11 @@ from an old request. This is logical deletion, not forensic erasure of storage.
 A newer explicit request is required to remember that record again. A newer incoming
 cancellation also revokes the older deletion command.
 
+In the local chat of the device the owner can name a fact by its text, for
+example «Забудь про кошку Мурку». Every word must occur in that record and no
+other record may fit; otherwise the assistant shows the records and asks.
+Other chats need the name of the record.
+
 Original chat history, other records, files, and backups remain separate.
 Forgetting structured memory does not erase those sources. Automatic legacy
 memory loading is disabled for the affected scope to reduce reintroduction
