@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { readEnvFile } from './env.js';
 import { getDb, getAllRegisteredGroups } from './db.js';
+import { LOCAL_OWNER_ID, isLocalOwnerJid } from '@skoobi/shared/local-chat';
 import { TenantRegistry, loadOwnerAllowlistFromEnv } from './tenant-registry.js';
 import { handlePeerHistoryCapabilityRequest, type PeerHistoryOwnerContext } from './task-authorization.js';
 import type { RegisteredGroup } from './types.js';
@@ -35,7 +36,8 @@ function currentSource(db: Database.Database, groups: Groups, owner: PeerHistory
   if (entries.length !== 1) fail('history_owner_scope_changed');
   const chatJid = entries[0][0];
   const owners = loadOwnerAllowlistFromEnv().telegram_user_ids;
-  if (owners.size && !owners.has(owner.senderId)) fail('history_owner_revoked');
+  if (owners.size && !owners.has(owner.senderId) &&
+    !(isLocalOwnerJid(chatJid) && owner.senderId === LOCAL_OWNER_ID)) fail('history_owner_revoked');
   const sources = owner.sourceMessageIds.map(id => {
     const row = db.prepare(`SELECT m.id,m.sender,m.content,m.is_bot_message,mi.sequence,mm.sender_identity_json
       FROM messages m JOIN message_ingestion mi ON mi.id=m.id AND mi.chat_jid=m.chat_jid

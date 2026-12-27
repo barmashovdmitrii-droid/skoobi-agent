@@ -1155,6 +1155,7 @@ export async function runTask(
         const liveCreatorIdentity = createTelegramSenderIdentity({
           chatId: scheduledTaskChatId(task.chat_jid),
           fromId: task.creator_sender_id!,
+          botId: parseTelegramJid(task.chat_jid)?.botId,
           ownerAllowlist: allowlist,
         });
         creatorStillOwner =

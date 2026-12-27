@@ -16,7 +16,7 @@ Ubuntu 24.04, startup at Windows sign-in, diagnostics and removal.
 - native build tools
 - Linux only: Bubblewrap (`bwrap`) and `socat`
 - an authenticated local Codex CLI
-- a Telegram bot token
+- a Telegram bot token, unless you only use [the chat on this device](#chat-on-this-device-without-telegram)
 
 ## Five-minute managed setup
 
@@ -121,6 +121,42 @@ effort. To override either value, set `SKOOBI_CODEX_MODEL` or
 
 The token controls the bot. Never commit it, paste it into an issue, or put it
 directly in a shell command.
+
+### Chat on this device, without Telegram
+
+Skoobi has its own chat that needs no messenger account. It keeps its own
+history and memory, separate from the Telegram chat, and can run next to
+Telegram or instead of it.
+
+To install without a bot token, skip step 3 and start the installer from step 4
+with the chat turned on:
+
+```bash
+SKOOBI_LOCAL_CHAT_ENABLED=true bash install.sh
+```
+
+For an existing installation:
+
+```bash
+skoobi chat enable
+skoobi restart
+```
+
+Then talk to Skoobi in the terminal:
+
+```bash
+skoobi chat                    # open the chat
+skoobi chat "What is new?"     # one message, one answer
+```
+
+The chat listens on `127.0.0.1` only, port 3120 by default
+(`skoobi chat enable --port <port>`). A random key in the instance `.env`
+protects it: whoever can read that file is treated as the owner, so keep it
+private. The terminal client reads the key by itself.
+`skoobi chat disable` turns the chat off and keeps its history.
+
+Other apps on this device can use the same HTTP API. See
+[LOCAL_CHAT.md](LOCAL_CHAT.md).
 
 ### 4. Verify and run the pinned installer
 

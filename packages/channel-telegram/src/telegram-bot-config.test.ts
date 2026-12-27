@@ -85,4 +85,18 @@ describe('Telegram bot runtime config', () => {
       }),
     ).toEqual([]);
   });
+
+  it('does not start a bot under the id reserved for the local chat', () => {
+    expect(
+      parseTelegramBotRuntimeConfigs({
+        defaultToken: 'token-main',
+        defaultBotId: 'local',
+        json: JSON.stringify([
+          { bot_id: 'local', token_env: 'A' },
+          { bot_id: 'skoobi_friend', token_env: 'A' },
+        ]),
+        tokenLookup: () => 'token-a',
+      }).map((config) => config.botId),
+    ).toEqual(['skoobi_friend']);
+  });
 });

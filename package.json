@@ -46,7 +46,7 @@
     "smoke:google-calendar": "bash scripts/with-node22.sh tsx src/scripts/google-calendar-smoke.ts",
     "test": "bash scripts/with-node22.sh vitest run",
     "test:watch": "bash scripts/with-node22.sh vitest",
-    "build:packages": "bash scripts/with-node22.sh sh -c 'npm run build -w @skoobi/shared && npm run build -w @skoobi/providers && npm run build -w @skoobi/memory && npm run build -w @skoobi/voice-stt && npm run build -w @skoobi/voice-tts && npm run build -w @skoobi/core && npm run build -w @skoobi/channel-telegram && npm run build -w @skoobi/channel-whatsapp && npm run build -w @skoobi/dashboard'"
+    "build:packages": "bash scripts/with-node22.sh sh -c 'npm run build -w @skoobi/shared && npm run build -w @skoobi/providers && npm run build -w @skoobi/memory && npm run build -w @skoobi/voice-stt && npm run build -w @skoobi/voice-tts && npm run build -w @skoobi/core && npm run build -w @skoobi/channel-local && npm run build -w @skoobi/channel-telegram && npm run build -w @skoobi/channel-whatsapp && npm run build -w @skoobi/dashboard'"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "^0.0.42",

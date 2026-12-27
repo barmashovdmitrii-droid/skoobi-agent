@@ -1770,6 +1770,21 @@ verify_telegram_token_live() {
   TELEGRAM_PREFLIGHT_VERIFIED="$token"
 }
 
+is_true_value() {
+  [[ "$1" =~ ^(1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn])$ ]]
+}
+
+# Свой чат на этом устройстве (skoobi chat) заменяет Telegram. Как и токен бота,
+# переменная окружения действует, только когда .env создаётся или меняется.
+local_chat_requested() {
+  if [[ ! -f "$ENV_FILE" || "$RECONFIGURE" == "1" ]] &&
+      [[ -n "${SKOOBI_LOCAL_CHAT_ENABLED:-}" ]]; then
+    is_true_value "$SKOOBI_LOCAL_CHAT_ENABLED"
+    return
+  fi
+  is_true_value "$(env_value_for_key SKOOBI_LOCAL_CHAT_ENABLED)"
+}
+
 validate_telegram_configuration() {
   local token=""
   token="$(telegram_token_candidate)"
@@ -1780,7 +1795,7 @@ validate_telegram_configuration() {
     return 0
   fi
   if [[ "$NO_SERVICE" == "0" && "$NO_START" == "0" &&
-      "$DRY_RUN" == "0" ]]; then
+      "$DRY_RUN" == "0" ]] && ! local_chat_requested; then
     die "Telegram bot token is required before starting the service"
   fi
 }
@@ -1800,7 +1815,8 @@ preflight_install_configuration() {
     verify_telegram_token_live "$token"
   elif [[ "$NO_SERVICE" == "0" && "$NO_START" == "0" &&
       "$DRY_RUN" == "0" &&
-      ("$YES" == "1" || "$will_configure" == "0") ]]; then
+      ("$YES" == "1" || "$will_configure" == "0") ]] &&
+      ! local_chat_requested; then
     die "Telegram bot token is required before starting the service"
   fi
 }
@@ -1905,8 +1921,19 @@ configure_env() {
       set_env_key EDGE_TTS_SCRIPT "$APP_DIR/scripts/edge-tts-adapter.py"
   fi
 
+  if [[ -n "${SKOOBI_LOCAL_CHAT_ENABLED:-}" ]]; then
+    if is_true_value "$SKOOBI_LOCAL_CHAT_ENABLED"; then
+      set_env_key SKOOBI_LOCAL_CHAT_ENABLED "true"
+      env_has_nonempty_value SKOOBI_LOCAL_CHAT_TOKEN ||
+        set_env_key SKOOBI_LOCAL_CHAT_TOKEN \
+          "$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
+    else
+      set_env_key SKOOBI_LOCAL_CHAT_ENABLED "false"
+    fi
+  fi
+
   local token="${SKOOBI_TELEGRAM_BOT_TOKEN:-}"
-  if [[ -z "$token" && "$YES" == "0" ]] &&
+  if [[ -z "$token" && "$YES" == "0" ]] && ! local_chat_requested &&
     ! env_has_nonempty_value TELEGRAM_BOT_TOKEN; then
     require_interactive_terminal
     read -r -s -p "Telegram bot token (input hidden): " token || true
@@ -2667,8 +2694,12 @@ main() {
   log "App: $APP_DIR"
   log "Instance data: $INSTANCE_DIR"
   log "Existing configuration is preserved unless --reconfigure is explicit."
+  if local_chat_requested; then
+    log "Next: open the chat on this device with: skoobi chat"
+  fi
   if ! env_has_nonempty_value TELEGRAM_BOT_TOKEN; then
-    log "Telegram is not configured. Rerun with --reconfigure and enter the bot token."
+    local_chat_requested ||
+      log "Telegram is not configured. Rerun with --reconfigure and enter the bot token."
   else
     log "Next: send /chatid to the bot, then run:"
     log "  skoobi owner init <the-private-tg-id>"

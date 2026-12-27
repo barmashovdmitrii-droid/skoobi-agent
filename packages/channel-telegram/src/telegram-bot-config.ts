@@ -1,3 +1,5 @@
+import { LOCAL_BOT_ID } from '@skoobi/shared/local-chat';
+import { logger } from '@skoobi/shared/logger';
 import {
   defaultTelegramBotId,
   safeTelegramBotId,
@@ -14,7 +16,30 @@ function stringValue(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
+/** `local` addresses the chat on this device: a bot with that id would own its JID. */
+function withoutReservedBotId(
+  configs: TelegramBotRuntimeConfig[],
+): TelegramBotRuntimeConfig[] {
+  return configs.filter((config) => {
+    if (config.botId !== LOCAL_BOT_ID) return true;
+    logger.error(
+      { botId: config.botId },
+      'Telegram bot not started: this bot id is reserved for the local chat, choose another one',
+    );
+    return false;
+  });
+}
+
 export function parseTelegramBotRuntimeConfigs(input: {
+  json?: string;
+  defaultToken?: string;
+  defaultBotId?: string;
+  tokenLookup?: (envName: string) => string | undefined;
+}): TelegramBotRuntimeConfig[] {
+  return withoutReservedBotId(readTelegramBotRuntimeConfigs(input));
+}
+
+function readTelegramBotRuntimeConfigs(input: {
   json?: string;
   defaultToken?: string;
   defaultBotId?: string;

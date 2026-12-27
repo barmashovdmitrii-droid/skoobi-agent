@@ -1,0 +1,27 @@
+{
+  "name": "@skoobi/channel-local",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Skoobi brick: the owner's own chat on this device. Token-protected HTTP API on 127.0.0.1 with a durable transcript; no external messenger.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./wiring": {
+      "types": "./dist/wiring.d.ts",
+      "default": "./dist/wiring.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@skoobi/core": "*",
+    "@skoobi/shared": "*",
+    "better-sqlite3": "13.2.0"
+  }
+}

@@ -8,6 +8,7 @@ import {
   parseTelegramJid,
   telegramBotIdJidSegment,
 } from './telegram-jid.js';
+import { isLocalOwnerSender } from './local-chat.js';
 import type { SenderIdentity } from './channel-types.js';
 
 export interface OwnerAllowlistConfig {
@@ -135,6 +136,13 @@ export function createTelegramSenderIdentity(args: {
   const chatAllowed =
     ownerAllowlist.telegram_chat_ids.size === 0 ||
     ownerAllowlist.telegram_chat_ids.has(chatId);
+  // The device's own chat authenticates its owner by the instance token, not
+  // by the Telegram allowlist, which knows nothing about it.
+  const localOwner = isLocalOwnerSender({
+    botId: args.botId,
+    chatId,
+    fromId: telegramUserId,
+  });
 
   return {
     channel: 'telegram',
@@ -146,8 +154,9 @@ export function createTelegramSenderIdentity(args: {
     username_hint: args.usernameHint,
     display_name_hint: args.displayNameHint,
     is_owner_sender:
-      telegramUserId.length > 0 &&
-      ownerAllowlist.telegram_user_ids.has(telegramUserId) &&
-      chatAllowed,
+      localOwner ||
+      (telegramUserId.length > 0 &&
+        ownerAllowlist.telegram_user_ids.has(telegramUserId) &&
+        chatAllowed),
   };
 }
