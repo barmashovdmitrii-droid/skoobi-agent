@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
@@ -10,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewMessage } from '@skoobi/shared/channel-types';
 import type { RegisteredGroup } from '@skoobi/core/types';
 
-import { localChatConfigFromEnv } from './config.js';
+import { localChatConfigFromEnv, type LocalChatAddress } from './config.js';
 import { LocalChannel } from './local-channel.js';
 import { LocalChatTranscript } from './transcript.js';
 
@@ -22,10 +23,18 @@ let db: Database.Database;
 let groups: Record<string, RegisteredGroup>;
 let received: NewMessage[];
 let channel: LocalChannel;
+const turnControl = {
+  isStopText: (text: string) => text === 'стоп',
+  stop: vi.fn(),
+  retry: vi.fn(),
+};
 
-function createChannel(onMessage?: (jid: string, message: NewMessage) => void): LocalChannel {
+function createChannel(
+  onMessage?: (jid: string, message: NewMessage) => void,
+  address: LocalChatAddress = { port: 0 },
+): LocalChannel {
   return new LocalChannel({
-    port: 0,
+    address,
     token: TOKEN,
     assistantName: 'Skoobi',
     transcript: new LocalChatTranscript(db, path.join(dir, 'files')),
@@ -35,6 +44,7 @@ function createChannel(onMessage?: (jid: string, message: NewMessage) => void): 
     registerGroup: (jid, group) => {
       groups[jid] = group;
     },
+    turnControl,
   });
 }
 
@@ -48,13 +58,14 @@ interface Reply {
 function call(
   method: string,
   route: string,
-  options: { body?: unknown; headers?: Record<string, string> } = {},
+  options: { body?: unknown; headers?: Record<string, string>; socketPath?: string } = {},
 ): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
-        host: '127.0.0.1',
-        port: channel.port(),
+        ...(options.socketPath
+          ? { socketPath: options.socketPath }
+          : { host: '127.0.0.1', port: channel.port() }),
         method,
         path: route,
         headers: {
@@ -99,6 +110,8 @@ beforeEach(async () => {
   db = new Database(path.join(dir, 'messages.db'));
   groups = {};
   received = [];
+  turnControl.stop.mockReset();
+  turnControl.retry.mockReset();
   channel = createChannel();
   await channel.connect();
 });
@@ -250,6 +263,150 @@ describe('local chat conversation', () => {
   });
 });
 
+describe('local chat turns', () => {
+  const turns = async () => (await call('GET', '/v1/status')).body.activity.turns;
+  const stop = (id: string) => call('POST', `/v1/messages/${id}/stop`);
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+
+  it('gives the engine one question at a time and ties the answers to them', async () => {
+    await send('первый', first);
+    await send('второй', second);
+    expect(received.map((m) => m.content)).toEqual(['первый']);
+    expect(channel.turns.open(JID)).toBe(`local-${first}`);
+
+    channel.turns.started(JID);
+    expect(await turns()).toEqual([
+      { id: first, state: 'running' },
+      { id: second, state: 'queued' },
+    ]);
+    await channel.sendMessage(JID, 'ответ');
+    channel.turns.ended(JID, { state: 'done' });
+    expect(received.map((m) => m.content)).toEqual(['первый', 'второй']);
+
+    const { messages } = (await call('GET', '/v1/messages')).body;
+    expect(messages).toMatchObject([
+      { id: first, state: 'done' },
+      { id: second, state: 'queued' },
+      { text: 'ответ', reply_to: first },
+    ]);
+  });
+
+  it('does not take an unrelated notice for an answer', async () => {
+    await send('вопрос', first);
+    await channel.sendMessage(JID, 'напоминание');
+    expect((await call('GET', '/v1/messages')).body.messages[1].reply_to).toBeUndefined();
+  });
+
+  it('reports why a question failed and goes on with the next', async () => {
+    await send('первый', first);
+    await send('второй', second);
+    channel.turns.started(JID);
+    channel.turns.ended(JID, { state: 'failed', error: 'limit' });
+    expect((await turns())[0]).toEqual({ id: first, state: 'failed', error: 'limit' });
+    expect(received).toHaveLength(2);
+  });
+
+  it('keeps a question on hold and retries it when the person writes again', async () => {
+    await send('первый', first);
+    channel.turns.started(JID);
+    channel.turns.ended(JID, { state: 'waiting', error: 'auth' });
+    expect(await turns()).toEqual([{ id: first, state: 'queued', error: 'auth' }]);
+    await send('второй', second);
+    expect(received).toHaveLength(1);
+    expect(turnControl.retry).toHaveBeenCalledWith(JID);
+    channel.turns.started(JID);
+    expect((await turns())[0]).toEqual({ id: first, state: 'running' });
+  });
+
+  it('stops the running question through the engine and a waiting one at once', async () => {
+    await send('первый', first);
+    await send('второй', second);
+    await send('третий', third);
+    channel.turns.started(JID);
+
+    expect((await stop(second)).body).toEqual({ id: second, state: 'failed', error: 'stopped' });
+    expect(turnControl.stop).not.toHaveBeenCalled();
+
+    expect((await stop(first)).body).toEqual({ id: first, state: 'running' });
+    expect(turnControl.stop).toHaveBeenCalledWith(JID);
+    channel.turns.ended(JID, { state: 'stopped' });
+    expect((await stop(first)).body).toEqual({ id: first, state: 'failed', error: 'stopped' });
+    expect(turnControl.stop).toHaveBeenCalledTimes(1);
+    expect(received.map((m) => m.content)).toEqual(['первый', 'третий']);
+
+    expect((await stop(randomUUID())).status).toBe(404);
+    expect((await stop('nonsense')).status).toBe(404);
+  });
+
+  it('hands a typed «стоп» over at once and drops the questions behind it', async () => {
+    await send('первый', first);
+    await send('второй', second);
+    channel.turns.started(JID);
+    await send('стоп', third);
+    expect(received.map((m) => m.content)).toEqual(['первый', 'стоп']);
+    expect(await turns()).toEqual([
+      { id: first, state: 'running' },
+      { id: second, state: 'failed', error: 'stopped' },
+      { id: third, state: 'done' },
+    ]);
+  });
+
+  it('goes on after a restart where it stopped', async () => {
+    await send('первый', first);
+    await send('второй', second);
+    channel.turns.started(JID);
+    await channel.disconnect();
+    channel = createChannel();
+    await channel.connect();
+    // The engine still has the first one and runs it again by itself.
+    expect(received).toHaveLength(1);
+    expect((await turns())[0]).toEqual({ id: first, state: 'queued' });
+    channel.turns.ended(JID, { state: 'done' });
+    expect(received).toHaveLength(2);
+  });
+});
+
+describe('local chat socket', () => {
+  it('serves the owner on a private socket and takes over a stale one', async () => {
+    await channel.disconnect();
+    const socketPath = path.join(dir, 'run', 'chat.sock');
+    channel = createChannel(undefined, { socketPath });
+    await channel.connect();
+    expect(fs.statSync(socketPath).mode & 0o777).toBe(0o600);
+    expect((await call('GET', '/v1/status', { socketPath })).status).toBe(200);
+    expect(
+      (await call('GET', '/v1/status', { socketPath, headers: { Authorization: '' } })).status,
+    ).toBe(401);
+
+    const second = createChannel(undefined, { socketPath });
+    await expect(second.connect()).rejects.toThrow('in use');
+    await second.disconnect();
+    expect((await call('GET', '/v1/status', { socketPath })).status).toBe(200);
+
+    // A killed process leaves its socket file behind.
+    const stale = path.join(dir, 'run', 'stale.sock');
+    spawnSync(process.execPath, [
+      '-e',
+      "require('net').createServer().listen(process.argv[1], () => process.kill(process.pid, 'SIGKILL'))",
+      stale,
+    ]);
+    expect(fs.existsSync(stale)).toBe(true);
+    await channel.disconnect();
+    channel = createChannel(undefined, { socketPath: stale });
+    await channel.connect();
+    expect((await call('GET', '/v1/status', { socketPath: stale })).status).toBe(200);
+  });
+
+  it('never replaces a file', async () => {
+    await channel.disconnect();
+    const socketPath = path.join(dir, 'notes.txt');
+    fs.writeFileSync(socketPath, 'важное');
+    channel = createChannel(undefined, { socketPath });
+    await expect(channel.connect()).rejects.toThrow('is a file');
+    expect(fs.readFileSync(socketPath, 'utf8')).toBe('важное');
+  });
+});
+
 describe('local chat access', () => {
   it.each([
     ['no key', { Authorization: '' }, 401],
@@ -302,9 +459,25 @@ describe('local chat settings', () => {
     write('SKOOBI_LOCAL_CHAT_ENABLED=true\nSKOOBI_LOCAL_CHAT_TOKEN=short\n');
     expect(localChatConfigFromEnv().state).toBe('invalid');
     write(`SKOOBI_LOCAL_CHAT_ENABLED="true"\nSKOOBI_LOCAL_CHAT_TOKEN="${TOKEN}"\n`);
-    expect(localChatConfigFromEnv()).toEqual({ state: 'enabled', port: 3120, token: TOKEN });
+    expect(localChatConfigFromEnv()).toEqual({
+      state: 'enabled',
+      address: { port: 3120 },
+      token: TOKEN,
+    });
     write(`SKOOBI_LOCAL_CHAT_ENABLED=true\nSKOOBI_LOCAL_CHAT_TOKEN=${TOKEN}\nSKOOBI_LOCAL_CHAT_PORT=80\n`);
     expect(localChatConfigFromEnv().state).toBe('invalid');
+  });
+
+  it('prefers a socket to the port and refuses a path that cannot be bound', () => {
+    const enabled = `SKOOBI_LOCAL_CHAT_ENABLED=true\nSKOOBI_LOCAL_CHAT_TOKEN=${TOKEN}\n`;
+    write(`${enabled}SKOOBI_LOCAL_CHAT_SOCKET=/run/skoobi/chat.sock\n`);
+    expect(localChatConfigFromEnv()).toMatchObject({
+      address: { socketPath: '/run/skoobi/chat.sock' },
+    });
+    for (const bad of ['chat.sock', `/${'x'.repeat(120)}`]) {
+      write(`${enabled}SKOOBI_LOCAL_CHAT_SOCKET=${bad}\n`);
+      expect(localChatConfigFromEnv().state).toBe('invalid');
+    }
   });
 
   it('never takes the key from the process environment', () => {

@@ -14,6 +14,7 @@ import type {
   OwnerAllowlistConfig,
   TenantRegistry,
 } from './tenant-registry.js';
+import type { ChannelTurnControl } from '@skoobi/shared/channel-types';
 import type { OperationTraceObserver } from '@skoobi/shared/operation-trace';
 import type { MediaIntakeAdapter } from '@skoobi/shared/media-intake';
 
@@ -28,6 +29,8 @@ export interface ChannelOpts {
   onTelegramCallbackQuery?: OnTelegramCallbackQuery;
   /** «Остановить» buttons for scheduled tasks (W25); Telegram only. */
   onTaskControl?: OnTaskControl;
+  /** For channels that follow turns (Channel.turns). */
+  turnControl?: ChannelTurnControl;
   /** Host-scoped observations only; never an authorization decision. */
   operationTrace?: (
     chatJid: string,

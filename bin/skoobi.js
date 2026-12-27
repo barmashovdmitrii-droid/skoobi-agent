@@ -380,8 +380,11 @@ async function chat(args, paths) {
       throw new Error(`Usage: skoobi chat ${action}${enabled ? ' [--port <port>]' : ''}`);
     }
     const result = configureLocalChat(paths, { enabled, port: rest[1] });
+    const address = result.socketPath
+      ? `socket ${result.socketPath}`
+      : `port ${result.port}`;
     console.log(
-      `Local chat ${result.changed ? 'is' : 'was already'} ${action}d${enabled ? ` on port ${result.port}` : ''}.`,
+      `Local chat ${result.changed ? 'is' : 'was already'} ${action}d${enabled ? ` on ${address}` : ''}.`,
     );
     if (result.changed) console.log('Run: skoobi restart');
     return;

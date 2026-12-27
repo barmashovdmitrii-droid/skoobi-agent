@@ -294,6 +294,34 @@ describe('GroupQueue', () => {
     expect(calls).toBe(2);
   });
 
+  it('reports the end of every chat run once its slot is free', async () => {
+    const ends: unknown[] = [];
+    queue.setRunEndedNotifier((jid, end) => {
+      ends.push({ ...end, active: queue.getStatus(jid).active });
+    });
+    let result = true;
+    queue.setProcessMessagesFn(vi.fn(async (jid: string) => {
+      if (jid === 'stopped@g.us') queue.cancelActiveChatRun(jid);
+      return result;
+    }));
+    queue.enqueueMessageCheck('group1@g.us');
+    await vi.advanceTimersByTimeAsync(10);
+    queue.enqueueMessageCheck('stopped@g.us');
+    await vi.advanceTimersByTimeAsync(10);
+    result = false;
+    queue.enqueueMessageCheck('group1@g.us');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(ends).toEqual([
+      { cancelled: false, gaveUp: false, active: false },
+      { cancelled: true, gaveUp: false, active: false },
+      { cancelled: false, gaveUp: false, active: false },
+    ]);
+    // The first try and five retries: only the last one gives up.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(ends.slice(3, -1)).not.toContainEqual(expect.objectContaining({ gaveUp: true }));
+    expect(ends.at(-1)).toEqual({ cancelled: false, gaveUp: true, active: false });
+  });
+
   it('a newer failure replaces the pending retry timer instead of adding one', async () => {
     let calls = 0;
     queue.setProcessMessagesFn(vi.fn(async () => {

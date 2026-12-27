@@ -137,8 +137,45 @@ export interface GeneratedVoiceAudio {
   cleanup:()=>void;
 }
 
+/** Why a turn did not work out; the chat got the full explanation as text. */
+export type ChannelTurnError =
+  | 'auth'
+  | 'limit'
+  | 'network'
+  | 'timeout'
+  | 'overloaded'
+  | 'unavailable'
+  | 'internal';
+
+export type ChannelTurnEnd =
+  | { state: 'done' | 'stopped' }
+  | { state: 'failed'; error: ChannelTurnError }
+  /** Not answered yet: the engine tries again by itself. */
+  | { state: 'waiting'; error?: ChannelTurnError };
+
+/**
+ * A channel that hands the engine one message at a time and shows what became
+ * of it. The engine then runs every message as a turn of its own.
+ */
+export interface ChannelTurns {
+  /** Id of the message the engine has now, if any. */
+  open(jid: string): string | undefined;
+  started(jid: string): void;
+  ended(jid: string, end: ChannelTurnEnd): void;
+}
+
+/** The engine's side of ChannelTurns. */
+export interface ChannelTurnControl {
+  isStopText(text: string): boolean;
+  /** Stop the open turn: at once, or as soon as its processes are gone. */
+  stop(jid: string): void;
+  /** Try a waiting message again now instead of after the pause. */
+  retry(jid: string): void;
+}
+
 export interface Channel {
   name: string;
+  turns?: ChannelTurns;
   connect(): Promise<void>;
   /** `options.buttons` is optional: a channel without buttons ignores it. */
   sendMessage(
