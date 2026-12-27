@@ -6,8 +6,32 @@ import type { ChannelTurnError } from '@skoobi/shared/channel-types';
 import type Database from 'better-sqlite3';
 
 export interface LocalChatFile {
+  id: string;
   name: string;
   size: number;
+}
+
+/** A stored file as the engine sees it. */
+export interface StoredChatFile extends LocalChatFile {
+  path: string;
+  /** Extension of a picture the model can look at, by content. */
+  image: string | null;
+  /** What was read from a document, or why nothing was. */
+  preview: string | null;
+  previewStatus: string | null;
+}
+
+export interface NewChatFile extends Omit<StoredChatFile, 'path'> {
+  sha256: string | null;
+}
+
+export interface ImportedMessage {
+  id: string;
+  role: 'owner' | 'assistant';
+  text: string;
+  created_at: string;
+  reply_to?: string;
+  files: string[];
 }
 
 /** `queued` with an error: the engine keeps the question and tries again. */
@@ -30,9 +54,9 @@ export interface LocalChatMessage {
   /** Questions only: what became of them. */
   state?: LocalChatTurnState;
   error?: LocalChatTurnError;
-  /** Answers only: the question they came with. */
+  /** An answer: its question. A question: the message the owner quotes. */
   reply_to?: string;
-  file?: LocalChatFile;
+  files?: LocalChatFile[];
 }
 
 interface Row {
@@ -41,32 +65,44 @@ interface Row {
   role: 'owner' | 'assistant';
   text: string;
   created_at: string;
-  file_name: string | null;
-  file_size: number | null;
   state: LocalChatTurnState | null;
   error: LocalChatTurnError | null;
   reply_to: string | null;
 }
 
+interface FileRow {
+  id: string;
+  name: string;
+  size: number;
+  image: string | null;
+  preview: string | null;
+  preview_status: string | null;
+}
+
+export interface OwnerMessage {
+  id: string;
+  text: string;
+  files: string[];
+  replyTo?: string;
+}
+
+export interface AcceptResult {
+  outcome: 'accepted' | 'duplicate' | 'conflict' | 'unknown_file' | 'unknown_reply';
+  /** 0 for a message that was not stored. */
+  seq: number;
+}
+
+export type UploadOutcome = 'accepted' | 'duplicate' | 'conflict';
+
+export const PARTIAL_UPLOAD_PREFIX = 'part-';
+
 const UNFINISHED = "state IN ('queued', 'running')";
 /** Finished questions reported next to the unfinished ones. */
 const RECENT_TURNS = 20;
-
-function toMessage(row: Row): LocalChatMessage {
-  return {
-    seq: row.seq,
-    id: row.id,
-    role: row.role,
-    text: row.text,
-    created_at: row.created_at,
-    ...(row.state === null ? {} : { state: row.state }),
-    ...(row.error === null ? {} : { error: row.error }),
-    ...(row.reply_to === null ? {} : { reply_to: row.reply_to }),
-    ...(row.file_name === null
-      ? {}
-      : { file: { name: row.file_name, size: row.file_size ?? 0 } }),
-  };
-}
+/** Own messages are numbered from here, so imported ones fit in before them. */
+const FIRST_OWN_SEQ = 1_000_000_000;
+/** An upload no message came for. */
+const UPLOAD_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 /**
  * What the person sees in the chat. A messenger keeps this on its servers;
@@ -86,8 +122,6 @@ export class LocalChatTranscript {
         role TEXT NOT NULL CHECK (role IN ('owner', 'assistant')),
         text TEXT NOT NULL,
         created_at TEXT NOT NULL,
-        file_name TEXT,
-        file_size INTEGER,
         state TEXT CHECK (state IN ('queued', 'running', 'done', 'failed')),
         error TEXT,
         reply_to TEXT,
@@ -96,6 +130,27 @@ export class LocalChatTranscript {
       );
       CREATE INDEX IF NOT EXISTS local_chat_unfinished
         ON local_chat_messages (seq) WHERE state IN ('queued', 'running');
+      INSERT INTO sqlite_sequence (name, seq)
+        SELECT 'local_chat_messages', ${FIRST_OWN_SEQ}
+        WHERE NOT EXISTS (
+          SELECT 1 FROM sqlite_sequence WHERE name = 'local_chat_messages'
+        );
+      CREATE TABLE IF NOT EXISTS local_chat_files (
+        id TEXT PRIMARY KEY,
+        -- NULL until the message it was uploaded for arrives.
+        message_id TEXT,
+        position INTEGER NOT NULL DEFAULT 0,
+        name TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        -- Tells a repeated upload from another file; NULL for agent files.
+        sha256 TEXT,
+        image TEXT,
+        preview TEXT,
+        preview_status TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS local_chat_files_message
+        ON local_chat_files (message_id, position);
     `);
   }
 
@@ -105,23 +160,33 @@ export class LocalChatTranscript {
    * request whose answer it never saw.
    */
   acceptOwnerMessage(
-    id: string,
-    text: string,
+    { id, text, files, replyTo }: OwnerMessage,
     deliver: () => void,
-  ): { outcome: 'accepted' | 'duplicate' | 'conflict'; seq: number } {
+  ): AcceptResult {
     return this.db
       .transaction(() => {
         const existing = this.db
-          .prepare('SELECT seq, role, text FROM local_chat_messages WHERE id = ?')
-          .get(id) as Pick<Row, 'seq' | 'role' | 'text'> | undefined;
+          .prepare('SELECT * FROM local_chat_messages WHERE id = ?')
+          .get(id) as Row | undefined;
         if (existing) {
-          const same = existing.role === 'owner' && existing.text === text;
+          const same =
+            existing.role === 'owner' &&
+            existing.text === text &&
+            existing.reply_to === (replyTo ?? null) &&
+            this.filesOf(id).map((file) => file.id).join() === files.join();
           return {
             outcome: same ? ('duplicate' as const) : ('conflict' as const),
             seq: existing.seq,
           };
         }
-        const seq = this.insert({ id, role: 'owner', text, state: 'queued' });
+        if (replyTo !== undefined && !this.message(replyTo)) {
+          return { outcome: 'unknown_reply' as const, seq: 0 };
+        }
+        if (!files.every((file) => this.isUnused(file))) {
+          return { outcome: 'unknown_file' as const, seq: 0 };
+        }
+        const seq = this.insert({ id, role: 'owner', text, state: 'queued', replyTo });
+        this.attach(id, files);
         deliver();
         return { outcome: 'accepted' as const, seq };
       })
@@ -149,10 +214,15 @@ export class LocalChatTranscript {
   }
 
   question(id: string): LocalChatMessage | undefined {
+    const message = this.message(id);
+    return message?.role === 'owner' ? message : undefined;
+  }
+
+  message(id: string): LocalChatMessage | undefined {
     const row = this.db
-      .prepare("SELECT * FROM local_chat_messages WHERE id = ? AND role = 'owner'")
+      .prepare('SELECT * FROM local_chat_messages WHERE id = ?')
       .get(id) as Row | undefined;
-    return row && toMessage(row);
+    return row && this.toMessage(row);
   }
 
   setTurn(id: string, state: LocalChatTurnState, error?: LocalChatTurnError): void {
@@ -195,41 +265,146 @@ export class LocalChatTranscript {
 
   /** Copies the file: the router deletes its own copy right after the send. */
   addAssistantFile(sourcePath: string, caption = '', replyTo?: string): void {
-    fs.mkdirSync(this.filesDir, { recursive: true, mode: 0o700 });
     const id = randomUUID();
-    const target = this.filePath(id);
+    const target = path.join(this.preparedFilesDir(), id);
     fs.copyFileSync(sourcePath, target, fs.constants.COPYFILE_EXCL);
     try {
       fs.chmodSync(target, 0o600);
-      this.insert({
-        id,
-        role: 'assistant',
-        text: caption,
-        replyTo,
-        file: {
-          name: path.basename(sourcePath),
-          size: fs.statSync(target).size,
-        },
-      });
+      const { size } = fs.statSync(target);
+      this.db
+        .transaction(() => {
+          this.insert({ id, role: 'assistant', text: caption, replyTo });
+          this.insertFile({
+            id,
+            name: path.basename(sourcePath),
+            size,
+            sha256: null,
+            image: null,
+            preview: null,
+            previewStatus: null,
+          });
+          this.attach(id, [id]);
+        })
+        .immediate();
     } catch (err) {
       fs.rmSync(target, { force: true });
       throw err;
     }
   }
 
-  /** The file of a stored message; the path never comes from the client. */
-  file(id: string): (LocalChatFile & { path: string }) | undefined {
-    const row = this.db
+  /** The directory of stored files, created if needed. */
+  preparedFilesDir(): string {
+    fs.mkdirSync(this.filesDir, { recursive: true, mode: 0o700 });
+    return this.filesDir;
+  }
+
+  /** Takes over the received file, or leaves it for the caller to delete. */
+  addUpload(file: NewChatFile, receivedPath: string): UploadOutcome {
+    this.dropAbandonedUploads();
+    return this.db
+      .transaction(() => {
+        const existing = this.db
+          .prepare('SELECT name, sha256 FROM local_chat_files WHERE id = ?')
+          .get(file.id) as { name: string; sha256: string | null } | undefined;
+        if (existing) {
+          return existing.sha256 === file.sha256 && existing.name === file.name
+            ? ('duplicate' as const)
+            : ('conflict' as const);
+        }
+        this.insertFile(file);
+        fs.renameSync(receivedPath, path.join(this.preparedFilesDir(), file.id));
+        return 'accepted' as const;
+      })
+      .immediate();
+  }
+
+  /** Uploads left behind, and pieces of ones a crash cut off. */
+  dropAbandonedUploads(includePartial = false): void {
+    const before = new Date(Date.now() - UPLOAD_LIFETIME_MS).toISOString();
+    const abandoned = this.db
       .prepare(
-        'SELECT id, file_name, file_size FROM local_chat_messages WHERE id = ? AND file_name IS NOT NULL',
+        `DELETE FROM local_chat_files
+         WHERE message_id IS NULL AND created_at < ? RETURNING id`,
       )
-      .get(id) as { id: string; file_name: string; file_size: number } | undefined;
-    if (!row) return undefined;
-    return {
-      name: row.file_name,
-      size: row.file_size,
-      path: this.filePath(row.id),
-    };
+      .pluck()
+      .all(before) as string[];
+    for (const id of abandoned) fs.rmSync(path.join(this.filesDir, id), { force: true });
+    if (!includePartial || !fs.existsSync(this.filesDir)) return;
+    for (const name of fs.readdirSync(this.filesDir)) {
+      if (name.startsWith(PARTIAL_UPLOAD_PREFIX)) {
+        fs.rmSync(path.join(this.filesDir, name), { force: true });
+      }
+    }
+  }
+
+  /** The path never comes from the client. */
+  file(id: string): StoredChatFile | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM local_chat_files WHERE id = ?')
+      .get(id) as FileRow | undefined;
+    return row && this.toFile(row);
+  }
+
+  filesOf(messageId: string): StoredChatFile[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM local_chat_files WHERE message_id = ? ORDER BY position')
+        .all(messageId) as FileRow[]
+    ).map((row) => this.toFile(row));
+  }
+
+  /**
+   * Add messages of another app, oldest first, before everything written here.
+   * `deliver` gets the ones that are new and runs in the same transaction.
+   */
+  importMessages(
+    messages: readonly ImportedMessage[],
+    deliver: (added: ImportedMessage[]) => void,
+  ): { outcome: 'accepted'; imported: number } | { outcome: 'unknown_file' } {
+    return this.db
+      .transaction(() => {
+        const added = messages.filter(({ id }) => !this.message(id));
+        if (!added.every(({ files }) => files.every((file) => this.isUnused(file)))) {
+          return { outcome: 'unknown_file' as const };
+        }
+        let seq = this.db
+          .prepare('SELECT COALESCE(MAX(seq), 0) FROM local_chat_messages WHERE seq <= ?')
+          .pluck()
+          .get(FIRST_OWN_SEQ) as number;
+        for (const message of added) {
+          seq += 1;
+          this.insert({
+            seq,
+            id: message.id,
+            role: message.role,
+            text: message.text,
+            createdAt: message.created_at,
+            replyTo: message.reply_to,
+          });
+          this.attach(message.id, message.files);
+        }
+        deliver(added);
+        return { outcome: 'accepted' as const, imported: added.length };
+      })
+      .immediate();
+  }
+
+  hasUnfinished(): boolean {
+    return this.firstUnfinished(0) !== undefined || this.openTurn() !== undefined;
+  }
+
+  /** Numbering goes on, so a client's cursor never points into new messages. */
+  clear(): void {
+    const files = this.db
+      .transaction(() => {
+        this.db.prepare('DELETE FROM local_chat_messages').run();
+        return this.db
+          .prepare('DELETE FROM local_chat_files RETURNING id')
+          .pluck()
+          .all() as string[];
+      })
+      .immediate();
+    for (const id of files) fs.rmSync(path.join(this.filesDir, id), { force: true });
   }
 
   /** Oldest first, everything after `seq`. */
@@ -240,7 +415,7 @@ export class LocalChatTranscript {
           'SELECT * FROM local_chat_messages WHERE seq > ? ORDER BY seq LIMIT ?',
         )
         .all(seq, limit) as Row[]
-    ).map(toMessage);
+    ).map((row) => this.toMessage(row));
   }
 
   /** Oldest first, the last `limit` messages before `seq` (or the newest). */
@@ -253,11 +428,34 @@ export class LocalChatTranscript {
         .all(seq ?? Number.MAX_SAFE_INTEGER, limit) as Row[]
     )
       .reverse()
-      .map(toMessage);
+      .map((row) => this.toMessage(row));
   }
 
-  private filePath(id: string): string {
-    return path.join(this.filesDir, id);
+  private toMessage(row: Row): LocalChatMessage {
+    const files = this.filesOf(row.id).map(({ id, name, size }) => ({ id, name, size }));
+    return {
+      seq: row.seq,
+      id: row.id,
+      role: row.role,
+      text: row.text,
+      created_at: row.created_at,
+      ...(row.state === null ? {} : { state: row.state }),
+      ...(row.error === null ? {} : { error: row.error }),
+      ...(row.reply_to === null ? {} : { reply_to: row.reply_to }),
+      ...(files.length === 0 ? {} : { files }),
+    };
+  }
+
+  private toFile(row: FileRow): StoredChatFile {
+    return {
+      id: row.id,
+      name: row.name,
+      size: row.size,
+      path: path.join(this.filesDir, row.id),
+      image: row.image,
+      preview: row.preview,
+      previewStatus: row.preview_status,
+    };
   }
 
   private firstUnfinished(handedOver: 0 | 1): LocalChatMessage | undefined {
@@ -267,30 +465,65 @@ export class LocalChatTranscript {
          WHERE ${UNFINISHED} AND handed_over = ? ORDER BY seq LIMIT 1`,
       )
       .get(handedOver) as Row | undefined;
-    return row && toMessage(row);
+    return row && this.toMessage(row);
+  }
+
+  private isUnused(fileId: string): boolean {
+    return (
+      this.db
+        .prepare('SELECT 1 FROM local_chat_files WHERE id = ? AND message_id IS NULL')
+        .get(fileId) !== undefined
+    );
+  }
+
+  private attach(messageId: string, files: readonly string[]): void {
+    const update = this.db.prepare(
+      'UPDATE local_chat_files SET message_id = ?, position = ? WHERE id = ?',
+    );
+    files.forEach((file, position) => update.run(messageId, position, file));
+  }
+
+  private insertFile(file: NewChatFile): void {
+    this.db
+      .prepare(
+        `INSERT INTO local_chat_files
+           (id, name, size, sha256, image, preview, preview_status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        file.id,
+        file.name,
+        file.size,
+        file.sha256,
+        file.image,
+        file.preview,
+        file.previewStatus,
+        new Date().toISOString(),
+      );
   }
 
   private insert(message: {
+    /** The next own number when omitted. */
+    seq?: number;
     id: string;
     role: Row['role'];
     text: string;
+    createdAt?: string;
     state?: LocalChatTurnState;
     replyTo?: string;
-    file?: LocalChatFile;
   }): number {
     const result = this.db
       .prepare(
         `INSERT INTO local_chat_messages
-           (id, role, text, created_at, file_name, file_size, state, reply_to)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           (seq, id, role, text, created_at, state, reply_to)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
+        message.seq ?? null,
         message.id,
         message.role,
         message.text,
-        new Date().toISOString(),
-        message.file?.name ?? null,
-        message.file?.size ?? null,
+        message.createdAt ?? new Date().toISOString(),
         message.state ?? null,
         message.replyTo ?? null,
       );

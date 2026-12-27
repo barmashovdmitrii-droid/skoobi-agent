@@ -171,6 +171,8 @@ export interface ChannelTurnControl {
   stop(jid: string): void;
   /** Try a waiting message again now instead of after the pause. */
   retry(jid: string): void;
+  /** A run of this chat is alive: a question's or a scheduled task's. */
+  isBusy(jid: string): boolean;
 }
 
 export interface Channel {
