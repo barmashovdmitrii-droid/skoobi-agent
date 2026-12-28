@@ -207,6 +207,7 @@ import { withTelegramEditTurn, watchTelegramEditInputs, admitTelegramEditInputs,
   activeTelegramEditGuard, currentTelegramEditGuard, invalidateTelegramEditTurn, issueTelegramEditIpcBinding, telegramEditTurnSources, telegramEditSourcesCurrent } from './telegram-edit-turn.js';
 import { readyTextFinalJournal, recoverReadyTextFinal, isExplicitReadyTextRequest, readyTextCanSend, READY_TEXT_RECOVERY_WINDOW, type PriorFinishedWork } from './ready-text-final.js';
 import { channelConnectivity, channelInboundState, startHeartbeat } from './heartbeat.js';
+import { idlePace } from './idle-pace.js';
 import {
   ipcDocumentHistoryPlaceholder,
   ipcPhotoHistoryPlaceholder,
@@ -15495,7 +15496,7 @@ async function startMessageLoop(router: MessageRouter): Promise<void> {
     } catch (err) {
       logger.error({ err }, 'Error in message loop');
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL));
+    await idlePace.sleep(POLL_INTERVAL);
   }
 }
 
@@ -16047,6 +16048,7 @@ export async function main(): Promise<void> {
       const materialize = startOperationTraceStage(trace, 'materialize');
       try {
         const quarantined = storeMessage(enrichedMsg);
+        idlePace.noteActivity();
         materialize.finish('succeeded');
         if (quarantined) reportChangedTelegramSource(telegramEditHost, chatJid, enrichedMsg, 'quarantined');
       } catch (error) {
@@ -16093,6 +16095,15 @@ export async function main(): Promise<void> {
   if (channels.length === 0) {
     logger.fatal('No channels registered');
     process.exit(1);
+  }
+  if (
+    channels.every((channel) => channel.name === 'local') &&
+    !WEBHOOK_SECRET &&
+    !process.env.SKOOBI_PEER_BRIDGE_CONFIG &&
+    !readEnvFile(['SKOOBI_PEER_BRIDGE_CONFIG']).SKOOBI_PEER_BRIDGE_CONFIG
+  ) {
+    idlePace.enable();
+    heartbeat.stopLoopDelay();
   }
 
   // Prepare outbound delivery hooks before channels begin receiving events.

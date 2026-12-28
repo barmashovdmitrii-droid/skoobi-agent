@@ -327,6 +327,8 @@ export interface StartHeartbeatOptions {
 
 export interface HeartbeatHandle {
   stop(): void;
+  /** Stops measuring event loop delay: its timer fires 50 times a second. */
+  stopLoopDelay(): void;
 }
 
 /**
@@ -398,6 +400,10 @@ export function startHeartbeat(opts: StartHeartbeatOptions): HeartbeatHandle {
   timer.unref?.();
 
   return {
+    stopLoopDelay(): void {
+      histogram?.disable();
+      histogram = null;
+    },
     stop(): void {
       if (stopped) return;
       stopped = true;

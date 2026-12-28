@@ -73,6 +73,7 @@ import {
 } from './task-authorization.js';
 import { TenantRegistry } from './tenant-registry.js';
 import { MessageRouter, RegisteredGroup, ScheduledTask } from './types.js';
+import { idlePace } from './idle-pace.js';
 
 export interface IpcDeps {
   router: MessageRouter;
@@ -857,7 +858,7 @@ export function startIpcWatcher(deps: IpcDeps): void {
         .map((entry) => entry.name);
     } catch (err) {
       logger.error({ err }, 'Error reading IPC base directory');
-      setTimeout(processIpcFiles, IPC_POLL_INTERVAL);
+      void idlePace.sleep(IPC_POLL_INTERVAL).then(processIpcFiles);
       return;
     }
 
@@ -1479,7 +1480,7 @@ export function startIpcWatcher(deps: IpcDeps): void {
       }
     }
 
-    setTimeout(processIpcFiles, IPC_POLL_INTERVAL);
+    void idlePace.sleep(IPC_POLL_INTERVAL).then(processIpcFiles);
   };
 
   processIpcFiles();
