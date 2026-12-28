@@ -24,6 +24,7 @@ import {
 } from './memory-state-service.js';
 import type { SenderIdentity } from './types.js';
 import { scheduleStructuredMemoryWarm } from './memory-prompt-recall.js';
+import { OwnerMemory } from './owner-memory.js';
 import {
   resetInstanceProfileForTests,
   setInstanceProfileForTests,
@@ -673,7 +674,7 @@ describe('authenticated structured-memory IPC boundary', () => {
         },
         dataDir,
       ).capability;
-      const save = (key: string, value: string) =>
+      const save = (key: string, value: string, text = value) =>
         expect(
           call(
             {
@@ -686,19 +687,19 @@ describe('authenticated structured-memory IPC boundary', () => {
                 key,
                 value,
               },
-              source: say(value),
+              source: say(text),
             },
             cap,
           ),
         ).toMatchObject({ ok: true });
-      const forget = (text: string, key: string) =>
+      const forget = (text: string, key: string, expectedRevision = 1) =>
         call(
           {
             action: 'mutate',
             operation: {
               kind: 'forget',
               operationId: `forget-by-text-${++step}`,
-              expectedRevision: 1,
+              expectedRevision,
               target: 'fact',
               projectKey: null,
               key,
@@ -837,6 +838,69 @@ describe('authenticated structured-memory IPC boundary', () => {
       chat.save('pet-food', 'Кошка ест только курицу');
       expect(chat.forget('Забудь про кошку', 'pet-name').ok).toBe(false);
       expect(chat.forget('Забудь про кошку Мурку', 'pet-name').ok).toBe(true);
+    });
+
+    describe('when the record is shorter than what the owner said', () => {
+      const asked = 'Запомни: моё тестовое слово ЯСЕНЬ-62';
+      const open = () => {
+        const chat = openChat(localJid, localOwner);
+        chat.save('memo-1', 'ЯСЕНЬ-62', asked);
+        return chat;
+      };
+      it('finds it by the message it was recorded from', () => {
+        const chat = open();
+        chat.save('allergy', 'Аллергия на арахис');
+        expect(chat.forget('Забудь про моё тестовое слово', 'memo-1')).toMatchObject({
+          ok: true,
+          data: { record: null },
+        });
+      });
+      it.each(['Забудь про тестовый файл', 'Забудь то, что запомнил', 'Забудь это'])(
+        'keeps it after «%s»',
+        (text) => {
+          expect(open().forget(text, 'memo-1').ok).toBe(false);
+        },
+      );
+      it('asks when several facts come from one message, unless a text fits', () => {
+        const chat = openChat(localJid, localOwner);
+        const both = 'Запомни про кошку: зовут Мурка, ест курицу';
+        chat.save('pet-name', 'Мурка', both);
+        chat.save('pet-food', 'Ест курицу', both);
+        expect(chat.forget('Забудь про кошку', 'pet-name').ok).toBe(false);
+        expect(chat.forget('Забудь про Мурку', 'pet-food').ok).toBe(false);
+        expect(chat.forget('Забудь про Мурку', 'pet-name').ok).toBe(true);
+      });
+      it('does not count the message of a deleted record', () => {
+        const chat = open();
+        chat.save('memo-2', 'КЛЁН-73', 'Запомни: моё второе тестовое слово КЛЁН-73');
+        expect(chat.forget('Забудь про тестовое слово', 'memo-1').ok).toBe(false);
+        expect(chat.forget('Забудь про второе тестовое слово', 'memo-2').ok).toBe(true);
+        expect(chat.forget('Забудь про тестовое слово', 'memo-1').ok).toBe(true);
+      });
+      it('goes by the new text after the owner corrected the record in the app', () => {
+        const chat = open();
+        const memory = new OwnerMemory({
+          db: getDb(),
+          scope: {
+            tenantId: 'tenant-local',
+            chatJid: localJid,
+            identityId: localOwner.identity_id!,
+          },
+          groupDir: path.join(dataDir, 'owner-memory'),
+          groupFolder: folder,
+          dataDir,
+        });
+        const [item] = memory.list();
+        // Between the messages of this chat, whose times are fixed.
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-10-01T00:01:02.500Z') });
+        try {
+          memory.edit(item.id, 'Любимое дерево: ясень');
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(chat.forget('Забудь про моё тестовое слово', 'memo-1', 2).ok).toBe(false);
+        expect(chat.forget('Забудь про любимое дерево', 'memo-1', 2).ok).toBe(true);
+      });
     });
 
     it('other chats still need the exact key', () => {
