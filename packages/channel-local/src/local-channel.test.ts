@@ -692,6 +692,8 @@ describe('local chat window', () => {
         expect(await input.inputValue()).toBe('мой вопрос');
         expect(await page.locator('#composer-error').innerText()).toContain('заново');
         expect(received).toHaveLength(0);
+        // Restore can finish while the new history snapshot is still in flight.
+        await page.locator('#send:enabled').waitFor();
         await input.press('Enter');
         await page.locator('article .state.failed').waitFor({ state: 'hidden' });
         await vi.waitFor(() => expect(received).toHaveLength(1));
@@ -749,18 +751,25 @@ describe('local chat window', () => {
 
       it('fits the assistant and both actions in a narrow Russian header', async () => {
         const page = await openWindow();
-        const fits = await page
-          .locator('.top > *')
-          .evaluateAll(
-            (items, width) =>
-              items.every(
-                (item) =>
-                  item.scrollWidth <= item.clientWidth &&
-                  item.getBoundingClientRect().right <= width,
-              ),
+        const items = page.locator('.top > *');
+        const overflowing = () =>
+          items.evaluateAll(
+            (nodes, width) =>
+              nodes
+                .filter(
+                  (node) =>
+                    node.scrollWidth > node.clientWidth ||
+                    node.getBoundingClientRect().right > width,
+                )
+                .map((node) => node.id || node.tagName),
             page.viewportSize()!.width,
           );
-        expect(fits).toBe(true);
+        expect(await overflowing()).toEqual([]);
+        // Linux runners can have a wider fallback font than the Mac.
+        await items.evaluateAll((nodes) => {
+          for (const node of nodes) node.style.font = '18px monospace';
+        });
+        expect(await overflowing()).toEqual([]);
       });
     },
   );

@@ -139,11 +139,17 @@ svg {
 }
 @media (max-width: 380px) {
   .top {
+    flex-wrap: wrap;
     gap: 6px;
     padding-inline: 10px;
   }
+  .top h1 {
+    flex: 1 0 auto;
+    max-width: calc(100% - 34px);
+  }
   .top .quiet {
-    padding-inline: 6px;
+    padding-inline: 4px;
+    font-size: 0.9375rem;
   }
 }
 .offline {
