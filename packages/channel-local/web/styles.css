@@ -142,8 +142,13 @@ svg {
     gap: 6px;
     padding-inline: 10px;
   }
+  /* The name and both actions stay whole with a wide system font too. */
+  .top img {
+    display: none;
+  }
   .top .quiet {
-    padding-inline: 6px;
+    padding-inline: 4px;
+    font-size: 0.9em;
   }
 }
 .offline {
