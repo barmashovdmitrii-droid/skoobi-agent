@@ -692,6 +692,8 @@ describe('local chat window', () => {
         expect(await input.inputValue()).toBe('мой вопрос');
         expect(await page.locator('#composer-error').innerText()).toContain('заново');
         expect(received).toHaveLength(0);
+        // Sending waits until the window has read the new chat.
+        await page.locator('#send:enabled').waitFor();
         await input.press('Enter');
         await page.locator('article .state.failed').waitFor({ state: 'hidden' });
         await vi.waitFor(() => expect(received).toHaveLength(1));
