@@ -2628,6 +2628,26 @@ describe('runCodexExecTurn (fake codex binary)', () => {
       expect(result.toolCalls).toEqual({ view_image: 2, exec_command: 1 });
     });
 
+    it('takes the effort from the turn context when codex reports no settings', async () => {
+      const codexHome = path.join(dir, 'codex-home-effort');
+      const rollout = rolloutPathFor(codexHome, 'th-effort');
+      writeFakeCodex(
+        fakeTurn({
+          rollout,
+          threadId: 'th-effort',
+          records: [
+            { type: 'event_msg', payload: { type: 'task_started', turn_id: 'current' } },
+            { type: 'turn_context', payload: { turn_id: 'current', model: 'm', effort: 'medium' } },
+          ],
+          completedUsage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 1 },
+        }),
+      );
+      const result = await withHome(codexHome, () =>
+        runCodexExecTurn({ config: baseConfig(), cwd: dir, prompt: 'hello', log: noopLog }),
+      );
+      expect(result.appliedReasoningEffort).toBe('medium');
+    });
+
     it.each(['foreign-file', 'different-turn', 'truncated-history', 'switch-thread'])(
       'leaves model unknown for an unbound rollout context (%s)',
       async (scenario) => {
