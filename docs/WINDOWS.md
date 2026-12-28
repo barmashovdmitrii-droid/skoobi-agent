@@ -16,16 +16,16 @@ wsl --install --no-distribution
 
 ## 2. Скачайте и запустите установщик
 
-PowerShell скачает установщик из релиза v2.10.0, проверит SHA-256 архива и запустит установку. Скуби работает на Node.js 26 LTS внутри Ubuntu. Новая установка использует модель `gpt-6.2-sol` с уровнем рассуждения `xhigh`.
+PowerShell скачает установщик из релиза v2.11.0, проверит SHA-256 архива и запустит установку. Скуби работает на Node.js 26 LTS внутри Ubuntu. Новая установка использует модель `gpt-6.2-sol` с уровнем рассуждения `xhigh`.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$release = 'https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.10.0'
+$release = 'https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/v2.11.0'
 $dir = Join-Path $env:LOCALAPPDATA 'Skoobi\windows-setup'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $archive = 'skoobi-windows-x64.zip'
 $zip = Join-Path $dir $archive
-$expected = 'a6a3de06b601406adce45a95919725269bff4b7e91f41700cfc494c289151cb4'
+$expected = '61ab59dffe42517f3f8a09f40a1b2063e4fae09ec9634942238f9ab54a3323e3'
 Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive" -OutFile $zip
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
     throw 'Windows installer SHA-256 mismatch'
@@ -36,7 +36,7 @@ Unblock-File -LiteralPath .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
 
-При ручной загрузке выберите `skoobi-windows-x64.zip` и соседний файл `.sha256`. После проверки архива распакуйте его, откройте PowerShell в папке с `install.ps1` и выполните две последние команды из блока. [Релиз v2.10.0](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/tag/v2.10.0)
+При ручной загрузке выберите `skoobi-windows-x64.zip` и соседний файл `.sha256`. После проверки архива распакуйте его, откройте PowerShell в папке с `install.ps1` и выполните две последние команды из блока. [Релиз v2.11.0](https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/tag/v2.11.0)
 
 При первом запуске создаётся отдельная Ubuntu с именем `Skoobi`. Выберите обычное имя пользователя Linux и пароль. Когда увидите приглашение Ubuntu, введите `exit`, чтобы установщик продолжил. Пароль Linux понадобится для установки пакетов через `sudo`. Скуби и задача входа работают с обычными правами.
 

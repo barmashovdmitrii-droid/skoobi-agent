@@ -170,7 +170,7 @@ Other apps on this device can use the same HTTP API. See
 Download both assets from the tagged release:
 
 ```bash
-VERSION=v2.10.0
+VERSION=v2.11.0
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh"
 curl -fLO "https://github.com/barmashovdmitrii-droid/skoobi-agent/releases/download/$VERSION/install.sh.sha256"
 ```
