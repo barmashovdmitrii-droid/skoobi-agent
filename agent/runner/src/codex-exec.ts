@@ -3112,6 +3112,10 @@ async function runSingleAttempt(
         if (fresh && modelTurnId && payload?.turn_id === modelTurnId) {
           const model = payload.model;
           observedModel = typeof model === 'string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(model) ? model : undefined;
+          // Codex does not always repeat thread_settings_applied on a resume.
+          if (typeof payload.effort === 'string') {
+            appliedReasoningEffort ??= payload.effort;
+          }
         }
         return;
       }
@@ -3152,7 +3156,7 @@ async function runSingleAttempt(
           appliedReasoningEffort =
             typeof settings.reasoning_effort === 'string'
               ? settings.reasoning_effort
-              : null;
+              : (appliedReasoningEffort ?? null);
         }
       }
     };
