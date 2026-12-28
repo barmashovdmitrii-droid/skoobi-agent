@@ -20,6 +20,7 @@ import { notifyRunIpcActivity } from './run-activity.js';
 import { readBoundedRegularFileNoFollowSync } from './safe-file-read.js';
 import { consumeTaskOperationGrant } from './task-authorization.js';
 import { GoogleWorkspaceClientError } from './google-workspace-client.js';
+import { idlePace } from './idle-pace.js';
 
 const MAX_GOOGLE_IPC_REQUEST_BYTES = 2 * 1024 * 1024;
 const MAX_GOOGLE_IPC_RESULT_BYTES = 4 * 1024 * 1024;
@@ -529,7 +530,7 @@ export function startGoogleWorkspaceBroker(
     } catch (err) {
       logger.error({ err }, 'Google Workspace broker scan failed');
     } finally {
-      setTimeout(tick, IPC_POLL_INTERVAL);
+      void idlePace.sleep(IPC_POLL_INTERVAL).then(tick);
     }
   };
   tick();

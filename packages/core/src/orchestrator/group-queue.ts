@@ -20,6 +20,7 @@ import {
 import { logger } from './logger.js';
 import { terminateProcessTree } from './process-tree.js';
 import { registerDeferredInputSource } from './deferred-continuation.js';
+import { idlePace } from './idle-pace.js';
 
 interface QueuedTask {
   id: string;
@@ -903,6 +904,7 @@ export class GroupQueue {
     state.turnStartedAt = null;
     state.turnRestartedAt = null;
     this.activeCount++;
+    idlePace.runStarted();
     this.startLongRunTicker();
 
     const runStartedAt = state.activeStartedAt ?? Date.now();
@@ -946,6 +948,7 @@ export class GroupQueue {
       state.turnStartedAt = null;
       state.turnRestartedAt = null;
       this.activeCount--;
+      idlePace.runEnded();
       try {
         this.runEndedNotifier?.(groupJid, { cancelled, gaveUp });
       } catch (err) {
@@ -967,6 +970,7 @@ export class GroupQueue {
     state.cancelRequested = false;
     state.lastRunActivityAt = null;
     this.activeCount++;
+    idlePace.runStarted();
     const previousTaskRun = state.lastTaskRun;
     state.lastTaskRun = null;
     if (state.pendingMessages && this.taskRunStartNotifier) {
@@ -1010,6 +1014,7 @@ export class GroupQueue {
       state.lastRunActivityAt = null;
       state.longRunNoticesSent = 0;
       this.activeCount--;
+      idlePace.runEnded();
       this.drainGroup(groupJid);
     }
   }
