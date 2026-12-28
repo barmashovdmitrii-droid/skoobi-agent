@@ -2,6 +2,10 @@
 
 All notable public changes to Skoobi Agent are documented here.
 
+## Unreleased
+
+- In the chat on this device «Забудь про …» also finds a fact by the message it was recorded from, when no record has these words in its text. If one message gave several facts, the assistant asks which one.
+
 ## 2.11.0
 
 - The chat on this device has a window: `skoobi chat window` opens it in the browser. It shows the history and the state of each question, sends and shows files, stops a question, quotes messages, clears the chat, and lets the owner see and correct the memory. It is served by the same local service on 127.0.0.1, in English or Russian.
