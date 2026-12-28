@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { createHash } from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -1056,12 +1056,32 @@ describe('buildCodexChildEnv', () => {
 // ---------------------------------------------------------------------------
 describe('runCodexExecTurn (fake codex binary)', () => {
   let dir: string;
+  let fixtureRoot: string;
   let fakeCodex: string;
 
+  // A newly created executable can consume much of the 1 s idle budget
+  // before producing its first event on macOS. Share only the launcher;
+  // each test still has its own script, working directory and real child.
+  beforeAll(() => {
+    fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-fake-'));
+    fakeCodex = path.join(fixtureRoot, 'launch.cjs');
+    fs.writeFileSync(
+      fakeCodex,
+      `#!/usr/bin/env node
+const path = require('node:path');
+if (path.dirname(process.cwd()) !== __dirname) throw Error('Not a test directory');
+require(path.resolve('fake-codex.cjs'));
+`,
+      { mode: 0o700 },
+    );
+  });
+
+  afterAll(() => {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  });
+
   const writeFakeCodex = (body: string) => {
-    fs.writeFileSync(fakeCodex, `#!/usr/bin/env node\n${body}\n`, {
-      mode: 0o755,
-    });
+    fs.writeFileSync(path.join(dir, 'fake-codex.cjs'), body, { mode: 0o600 });
   };
 
   const argValue = `
@@ -1070,8 +1090,7 @@ describe('runCodexExecTurn (fake codex binary)', () => {
   `;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-fake-'));
-    fakeCodex = path.join(dir, 'fake-codex.js');
+    dir = fs.mkdtempSync(path.join(fixtureRoot, 'turn-'));
   });
 
   afterEach(() => {

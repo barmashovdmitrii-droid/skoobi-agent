@@ -80,6 +80,15 @@ function setup(pending: IpcInputFile[]) {
 }
 
 describe('pending message interpretation', () => {
+  it('recognizes Skoobi but does not turn an unrelated name into an address', () => {
+    for (const name of ['Skoobi', 'Скуби']) {
+      expect(isPingMessage(name + ', ну как?')).toBe(true);
+      expect(isStatusQuestion(name + ', какой статус?')).toBe(true);
+    }
+    expect(isPingMessage('Другой, ну как?')).toBe(false);
+    expect(isStatusQuestion('Другой, какой статус?')).toBe(false);
+  });
+
   it('reads escaped messages and recognizes a transcribed ping', () => {
     expect(pipedMessageBodies(batch('x < y', 'да & нет'))).toEqual([
       'x < y',
